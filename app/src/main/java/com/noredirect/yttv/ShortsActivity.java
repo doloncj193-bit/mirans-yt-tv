@@ -37,6 +37,8 @@ import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
+import com.google.android.exoplayer2.source.hls.HlsMediaSource;
+import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.ui.PlayerView;
 import com.google.android.exoplayer2.upstream.HttpDataSource;
 
@@ -142,7 +144,10 @@ public class ShortsActivity extends Activity {
     private int pageHeight = 0;
 
     private ExoPlayer player;
+    private DefaultTrackSelector trackSelector;
     private ProgressiveMediaSource.Factory mediaSourceFactory;
+    private HlsMediaSource.Factory hlsMediaSourceFactory;
+    private String activeMediaUrl;
     private SharedPreferences prefs;
 
     private final List<YouTubeRepository.VideoItem> items = new ArrayList<>();
@@ -249,9 +254,21 @@ public class ShortsActivity extends Activity {
                 STREAM_USER_AGENT
         );
         mediaSourceFactory = new ProgressiveMediaSource.Factory(okHttpFactory);
+        OkHttpExoDataSource.Factory hlsOkHttpFactory = new OkHttpExoDataSource.Factory(
+                YtApp.getSharedHttpClient(),
+                STREAM_USER_AGENT,
+                true
+        );
+        hlsMediaSourceFactory = new HlsMediaSource.Factory(hlsOkHttpFactory);
 
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setEnableDecoderFallback(true);
+        trackSelector = new DefaultTrackSelector(this);
+        trackSelector.setParameters(
+                trackSelector.buildUponParameters()
+                        .setPreferredVideoMimeType("video/avc")
+                        .setMaxVideoSize(1920, 1920)
+        );
 
         boolean lowRam = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP;
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
@@ -264,6 +281,7 @@ public class ShortsActivity extends Activity {
                 .build();
 
         player = new ExoPlayer.Builder(this, renderersFactory)
+                .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .build();
         player.setRepeatMode(Player.REPEAT_MODE_ONE);
@@ -607,6 +625,7 @@ public class ShortsActivity extends Activity {
         currentPlayable = null;
 
         detachAllPlayers();
+        activeMediaUrl = null;
         currSlot.showThumb();
         currSlot.progress.setProgress(0);
         currSlot.buffering.setVisibility(View.VISIBLE);
@@ -693,13 +712,31 @@ public class ShortsActivity extends Activity {
         YouTubeRepository.QualityOption opt = currentPlayable.qualities.get(index);
         btnQuality.setText(opt.label);
 
-        MediaSource videoSrc = mediaSourceFactory.createMediaSource(MediaItem.fromUri(opt.videoUrl));
+        if (opt.isHls && trackSelector != null) {
+            int maxDim = opt.height >= 1080 ? 1920 : (opt.height >= 720 ? 1280 : (opt.height >= 480 ? 854 : 640));
+            trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                            .setPreferredVideoMimeType("video/avc")
+                            .setMaxVideoSize(maxDim, maxDim)
+            );
+            if (opt.videoUrl.equals(activeMediaUrl) && player.getPlaybackState() != Player.STATE_IDLE) {
+                player.setPlayWhenReady(playWhenReady);
+                return;
+            }
+        }
+
+        activeMediaUrl = opt.videoUrl;
         MediaSource source;
-        if (opt.isVideoOnly && opt.audioUrl != null) {
-            MediaSource audioSrc = mediaSourceFactory.createMediaSource(MediaItem.fromUri(opt.audioUrl));
-            source = new MergingMediaSource(videoSrc, audioSrc);
+        if (opt.isHls) {
+            source = hlsMediaSourceFactory.createMediaSource(MediaItem.fromUri(opt.videoUrl));
         } else {
-            source = videoSrc;
+            MediaSource videoSrc = mediaSourceFactory.createMediaSource(MediaItem.fromUri(opt.videoUrl));
+            if (opt.isVideoOnly && opt.audioUrl != null) {
+                MediaSource audioSrc = mediaSourceFactory.createMediaSource(MediaItem.fromUri(opt.audioUrl));
+                source = new MergingMediaSource(videoSrc, audioSrc);
+            } else {
+                source = videoSrc;
+            }
         }
 
         player.setMediaSource(source);
@@ -712,10 +749,21 @@ public class ShortsActivity extends Activity {
     }
 
     private void handlePlaybackError(PlaybackException error) {
-        if (currentPlayable != null && currentQualityIndex + 1 < currentPlayable.qualities.size()) {
-            long pos = Math.max(0L, player.getCurrentPosition());
-            playQualityAt(currentQualityIndex + 1, pos, !userPaused);
-            return;
+        if (currentPlayable != null) {
+            YouTubeRepository.QualityOption cur = currentPlayable.qualities.get(currentQualityIndex);
+            int nextIdx = currentQualityIndex + 1;
+            if (cur.isHls) {
+                while (nextIdx < currentPlayable.qualities.size()
+                        && cur.videoUrl.equals(currentPlayable.qualities.get(nextIdx).videoUrl)) {
+                    nextIdx++;
+                }
+            }
+            if (nextIdx < currentPlayable.qualities.size()) {
+                long pos = Math.max(0L, player.getCurrentPosition());
+                activeMediaUrl = null;
+                playQualityAt(nextIdx, pos, !userPaused);
+                return;
+            }
         }
         currSlot.buffering.setVisibility(View.GONE);
         handleUnavailableShort();

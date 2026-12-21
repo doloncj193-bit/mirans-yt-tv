@@ -115,8 +115,10 @@ public class PlayerActivity extends Activity {
     private boolean isZoomed = false;
     private boolean isTvMode = false;
     private ExoPlayer player;
+    private DefaultTrackSelector trackSelector;
     private ProgressiveMediaSource.Factory mediaSourceFactory;
     private HlsMediaSource.Factory hlsMediaSourceFactory;
+    private String activeMediaUrl;
     private SharedPreferences prefs;
 
     private YouTubeRepository.PlayableVideo currentVideo;
@@ -204,6 +206,7 @@ public class PlayerActivity extends Activity {
             if (existing != null && existing.qualities != null && !existing.qualities.isEmpty()) {
                 currentVideo = existing;
                 currentQualityIndex = Math.min(PlayerHolder.getCurrentQualityIndex(), existing.qualities.size() - 1);
+                activeMediaUrl = existing.qualities.get(currentQualityIndex).videoUrl;
                 txtTitle.setText(existing.title != null ? existing.title : "");
                 txtSubtitle.setText(existing.uploader != null ? existing.uploader : "");
                 if (watchTitle != null) {
@@ -324,9 +327,10 @@ public class PlayerActivity extends Activity {
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
 
             // Cap adaptive HLS/auto tracks to 720p@30fps on older TVs so hardware decoders don't freeze.
-            DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
+            trackSelector = new DefaultTrackSelector(this);
             trackSelector.setParameters(
                     trackSelector.buildUponParameters()
+                            .setPreferredVideoMimeType("video/avc")
                             .setMaxVideoSize(1280, 720)
                             .setMaxVideoFrameRate(30)
             );
@@ -344,6 +348,7 @@ public class PlayerActivity extends Activity {
                     .build();
         } else {
             player = PlayerHolder.getOrCreatePlayer(this, false);
+            trackSelector = PlayerHolder.getTrackSelector();
             mediaSourceFactory = PlayerHolder.getMediaSourceFactory();
             hlsMediaSourceFactory = PlayerHolder.getHlsMediaSourceFactory();
         }
@@ -703,6 +708,24 @@ public class PlayerActivity extends Activity {
         YouTubeRepository.QualityOption option = currentVideo.qualities.get(index);
         btnQuality.setText(getString(R.string.quality_label, option.label));
 
+        if (option.isHls && trackSelector != null) {
+            int maxW = maxWidthForHeight(option.height);
+            int maxH = Math.max(360, option.height);
+            trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                            .setPreferredVideoMimeType("video/avc")
+                            .setMaxVideoSize(maxW, maxH)
+                            .setMaxVideoFrameRate(isTvMode ? 30 : 60)
+            );
+            // Switching quality tier on the same HLS master URL happens seamlessly without reloading.
+            if (option.videoUrl.equals(activeMediaUrl) && player.getPlaybackState() != Player.STATE_IDLE) {
+                player.setPlayWhenReady(playWhenReady);
+                scheduleAutoHide();
+                return;
+            }
+        }
+
+        activeMediaUrl = option.videoUrl;
         MediaSource source;
         if (option.isHls) {
             source = hlsMediaSourceFactory.createMediaSource(MediaItem.fromUri(option.videoUrl));
@@ -720,10 +743,21 @@ public class PlayerActivity extends Activity {
         if (resumePositionMs > 0) {
             player.seekTo(resumePositionMs);
         }
-        player.setVolume(volumePercent / 100f);
+        if (!isTvMode) {
+            PlayerHolder.setVolumePercent(volumePercent);
+        } else {
+            player.setVolume(volumePercent / 100f);
+        }
         player.setPlayWhenReady(playWhenReady);
         player.prepare();
         scheduleAutoHide();
+    }
+
+    private int maxWidthForHeight(int height) {
+        if (height >= 1080) return 1920;
+        if (height >= 720) return 1280;
+        if (height >= 480) return 854;
+        return 640;
     }
 
     private void handlePlaybackError(PlaybackException error) {
@@ -750,19 +784,30 @@ public class PlayerActivity extends Activity {
         }
 
         String reason = describePlaybackError(error);
-        if (currentVideo != null && currentQualityIndex + 1 < currentVideo.qualities.size()) {
-            int fallbackIndex = currentQualityIndex + 1;
+        if (currentVideo != null) {
             YouTubeRepository.QualityOption current = currentVideo.qualities.get(currentQualityIndex);
-            YouTubeRepository.QualityOption next = currentVideo.qualities.get(fallbackIndex);
-            long pos = Math.max(0L, player.getCurrentPosition());
-            transientRetryCount = 0;
-            Toast.makeText(
-                    this,
-                    getString(R.string.quality_fallback_detail, current.label, reason, next.label),
-                    Toast.LENGTH_LONG
-            ).show();
-            playQualityAt(fallbackIndex, pos, true);
-            return;
+            int fallbackIndex = currentQualityIndex + 1;
+            // If an HLS master URL fails with HTTP 403, jump directly past duplicate HLS height entries
+            // to the first progressive fallback stream.
+            if (isHttp403 && current.isHls) {
+                while (fallbackIndex < currentVideo.qualities.size()
+                        && current.videoUrl.equals(currentVideo.qualities.get(fallbackIndex).videoUrl)) {
+                    fallbackIndex++;
+                }
+            }
+            if (fallbackIndex < currentVideo.qualities.size()) {
+                YouTubeRepository.QualityOption next = currentVideo.qualities.get(fallbackIndex);
+                long pos = Math.max(0L, player.getCurrentPosition());
+                transientRetryCount = 0;
+                activeMediaUrl = null;
+                Toast.makeText(
+                        this,
+                        getString(R.string.quality_fallback_detail, current.label, reason, next.label),
+                        Toast.LENGTH_LONG
+                ).show();
+                playQualityAt(fallbackIndex, pos, true);
+                return;
+            }
         }
         bufferingBar.setVisibility(View.GONE);
         showOverlay(false);

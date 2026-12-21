@@ -11,6 +11,7 @@ import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.audio.AudioAttributes;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
+import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 
 /**
  * Holds a single shared ExoPlayer session for seamless mobile transition between
@@ -24,6 +25,7 @@ public final class PlayerHolder {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
     private static ExoPlayer player;
+    private static DefaultTrackSelector trackSelector;
     private static ProgressiveMediaSource.Factory mediaSourceFactory;
     private static HlsMediaSource.Factory hlsMediaSourceFactory;
 
@@ -65,7 +67,15 @@ public final class PlayerHolder {
                     )
                     .build();
 
+            trackSelector = new DefaultTrackSelector(appCtx);
+            trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                            .setPreferredVideoMimeType("video/avc")
+                            .setMaxVideoSize(1920, 1080)
+            );
+
             player = new ExoPlayer.Builder(appCtx, renderersFactory)
+                    .setTrackSelector(trackSelector)
                     .setLoadControl(loadControl)
                     .build();
             AudioAttributes audioAttrs = new AudioAttributes.Builder()
@@ -96,6 +106,10 @@ public final class PlayerHolder {
 
     public static ExoPlayer getPlayer() {
         return player;
+    }
+
+    public static DefaultTrackSelector getTrackSelector() {
+        return trackSelector;
     }
 
     public static ProgressiveMediaSource.Factory getMediaSourceFactory() {
@@ -188,6 +202,7 @@ public final class PlayerHolder {
             player.release();
             player = null;
         }
+        trackSelector = null;
         mediaSourceFactory = null;
         hlsMediaSourceFactory = null;
     }

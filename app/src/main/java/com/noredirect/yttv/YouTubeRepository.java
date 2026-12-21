@@ -577,17 +577,20 @@ public final class YouTubeRepository {
         String hlsUrl = info.getHlsUrl();
         boolean isLive = info.getStreamType() == StreamType.LIVE_STREAM
                 || info.getStreamType() == StreamType.AUDIO_LIVE_STREAM;
-        if (hlsUrl != null && !hlsUrl.isEmpty() && (isLive || options.isEmpty())) {
-            options.add(0, new QualityOption(
-                    isLive ? "LIVE" : "Auto",
-                    720,
-                    hlsUrl,
-                    null,
-                    false,
-                    100,
-                    "hls",
-                    true
-            ));
+        if (hlsUrl != null && !hlsUrl.isEmpty()) {
+            if (isLive) {
+                options.add(0, new QualityOption("LIVE", 720, hlsUrl, null, false, 100, "hls", true));
+            } else {
+                // Native YouTube HLS master playlist serves synced H.264/AAC segments with HTTP 200
+                // and avoids VisionOS progressive Range 403 limits on long movies & series.
+                List<QualityOption> hlsOptions = new ArrayList<>();
+                hlsOptions.add(new QualityOption("1080p", 1080, hlsUrl, null, false, 100, "hls", true));
+                hlsOptions.add(new QualityOption("720p", 720, hlsUrl, null, false, 100, "hls", true));
+                hlsOptions.add(new QualityOption("480p", 480, hlsUrl, null, false, 100, "hls", true));
+                hlsOptions.add(new QualityOption("360p", 360, hlsUrl, null, false, 100, "hls", true));
+                hlsOptions.addAll(options);
+                options = hlsOptions;
+            }
         }
 
         List<VideoItem> related = toVideoItems(info.getRelatedItems());

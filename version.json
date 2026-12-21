@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "2.7.3",
+  "versionCode": 26,
+  "versionName": "2.8.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Fixed in-app updater on Android 4.4 TVs: added raw GitHub fallback to bypass stale CDN cache, exact release tag APK URL, external/internal storage permission handling (setReadable/mkdirs), 60s download timeout, and safe installer error fallback."
+  "notes": "Major playback upgrade for both mobile & TV: switched VOD and Live videos to native YouTube HLS master playlists (H.264/AAC, instant seamless quality switching, zero 403 throttling on long movies & series) with progressive fallback."
 }
