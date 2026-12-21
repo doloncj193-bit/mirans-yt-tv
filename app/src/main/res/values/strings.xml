@@ -9,9 +9,18 @@
 
     <string name="section_home">Home • Trending</string>
     <string name="section_home_for_you">Home • For You</string>
+    <string name="section_shorts">Shorts</string>
     <string name="section_search">Search: %1$s</string>
     <string name="section_history">Watch History</string>
     <string name="history_empty">No videos watched yet.</string>
+
+    <string name="nav_home_label">Home</string>
+    <string name="nav_shorts_label">Shorts</string>
+    <string name="nav_categories_label">Categories</string>
+    <string name="nav_library_label">Library</string>
+    <string name="nav_profile_label">Profile</string>
+    <string name="choose_category">Categories</string>
+    <string name="profile_title">Miran\'s YT</string>
 
     <string name="loading_trending">Loading videos...</string>
     <string name="loading_search">Loading videos...</string>

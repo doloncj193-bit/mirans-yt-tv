@@ -1,8 +1,16 @@
 package com.noredirect.yttv;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.UiModeManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -42,7 +50,15 @@ public class MainActivity extends Activity {
     private static final int MAX_SUGGESTIONS = 8;
     private static final int SIDEBAR_COLLAPSED_DP = 62;
     private static final int SIDEBAR_EXPANDED_DP = 186;
+    private static final int MOBILE_TAB_HOME = 0;
+    private static final int MOBILE_TAB_SHORTS = 1;
+    private static final int MOBILE_TAB_CATEGORIES = 2;
+    private static final int MOBILE_TAB_LIBRARY = 3;
+    private static final int MOBILE_TAB_PROFILE = 4;
 
+    private boolean isTvMode = true;
+
+    // TV sidebar views
     private ScrollView sidebarScroll;
     private TextView sidebarBrandText;
     private Button navSearch;
@@ -56,6 +72,23 @@ public class MainActivity extends Activity {
     private Button navHistory;
     private Button navUpdate;
     private Button activeNavButton;
+
+    // Mobile floating liquid-glass bottom nav views
+    private View mobileBottomNav;
+    private LiquidGlassNavBackground glassNavBg;
+    private NavIconView[] mobileNavIcons;
+    private TextView[] mobileNavLabels;
+    private int activeMobileTab = MOBILE_TAB_HOME;
+    private boolean glassRefreshScheduled = false;
+    private final Runnable refreshGlassRunnable = new Runnable() {
+        @Override
+        public void run() {
+            glassRefreshScheduled = false;
+            if (glassNavBg != null && !isFinishing()) {
+                glassNavBg.refreshGlass();
+            }
+        }
+    };
 
     private EditText searchInput;
     private Button btnClear;
@@ -123,17 +156,43 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
+        isTvMode = detectTvDevice();
+        setContentView(isTvMode ? R.layout.activity_main : R.layout.activity_main_mobile);
 
         bindViews();
         adapter = new VideoAdapter(this);
         videoGrid.setAdapter(adapter);
 
-        setupSidebar();
+        if (isTvMode) {
+            setupSidebar();
+        } else {
+            setupMobileBottomNav();
+        }
         setupSearchAndSuggestions();
         setupGridScrollAndClicks();
 
-        selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+        if (isTvMode) {
+            selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+        } else {
+            selectMobileHome();
+        }
+    }
+
+    private boolean detectTvDevice() {
+        UiModeManager uiModeManager = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+        boolean tvUiMode = uiModeManager != null
+                && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+        boolean hasTouch = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+        return tvUiMode || !hasTouch;
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (!isTvMode) {
+            adjustMobilePillWidth();
+            scheduleGlassRefresh();
+        }
     }
 
     @Override
@@ -143,18 +202,23 @@ public class MainActivity extends Activity {
     }
 
     private void bindViews() {
-        sidebarScroll = findViewById(R.id.sidebar_scroll);
-        sidebarBrandText = findViewById(R.id.sidebar_brand_text);
-        navSearch = findViewById(R.id.nav_search);
-        navHome = findViewById(R.id.nav_home);
-        navMovies = findViewById(R.id.nav_movies);
-        navDrama = findViewById(R.id.nav_drama);
-        navSongs = findViewById(R.id.nav_songs);
-        navCartoons = findViewById(R.id.nav_cartoons);
-        navSports = findViewById(R.id.nav_sports);
-        navNews = findViewById(R.id.nav_news);
-        navHistory = findViewById(R.id.nav_history);
-        navUpdate = findViewById(R.id.nav_update);
+        if (isTvMode) {
+            sidebarScroll = findViewById(R.id.sidebar_scroll);
+            sidebarBrandText = findViewById(R.id.sidebar_brand_text);
+            navSearch = findViewById(R.id.nav_search);
+            navHome = findViewById(R.id.nav_home);
+            navMovies = findViewById(R.id.nav_movies);
+            navDrama = findViewById(R.id.nav_drama);
+            navSongs = findViewById(R.id.nav_songs);
+            navCartoons = findViewById(R.id.nav_cartoons);
+            navSports = findViewById(R.id.nav_sports);
+            navNews = findViewById(R.id.nav_news);
+            navHistory = findViewById(R.id.nav_history);
+            navUpdate = findViewById(R.id.nav_update);
+        } else {
+            mobileBottomNav = findViewById(R.id.mobile_bottom_nav);
+            glassNavBg = findViewById(R.id.glass_nav_bg);
+        }
 
         searchInput = findViewById(R.id.search_input);
         btnClear = findViewById(R.id.btn_clear);
@@ -167,6 +231,223 @@ public class MainActivity extends Activity {
         videoGrid = findViewById(R.id.video_grid);
         loadingBar = findViewById(R.id.loading_bar);
         statusText = findViewById(R.id.status_text);
+    }
+
+    private void setupMobileBottomNav() {
+        NavIconView iconHome = findViewById(R.id.icon_home);
+        NavIconView iconShorts = findViewById(R.id.icon_shorts);
+        NavIconView iconCategories = findViewById(R.id.icon_categories);
+        NavIconView iconLibrary = findViewById(R.id.icon_library);
+        NavIconView iconProfile = findViewById(R.id.icon_profile);
+
+        iconHome.setIconType(NavIconView.ICON_HOME);
+        iconShorts.setIconType(NavIconView.ICON_SHORTS);
+        iconCategories.setIconType(NavIconView.ICON_CATEGORIES);
+        iconLibrary.setIconType(NavIconView.ICON_LIBRARY);
+        iconProfile.setIconType(NavIconView.ICON_PROFILE);
+
+        mobileNavIcons = new NavIconView[]{iconHome, iconShorts, iconCategories, iconLibrary, iconProfile};
+        mobileNavLabels = new TextView[]{
+                findViewById(R.id.label_home),
+                findViewById(R.id.label_shorts),
+                findViewById(R.id.label_categories),
+                findViewById(R.id.label_library),
+                findViewById(R.id.label_profile)
+        };
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && mobileBottomNav != null) {
+            float density = getResources().getDisplayMetrics().density;
+            mobileBottomNav.setElevation(10f * density);
+        }
+        adjustMobilePillWidth();
+
+        if (glassNavBg != null) {
+            glassNavBg.setBlurTarget(videoGrid);
+        }
+        ThumbnailLoader.setOnLoadedListener(new Runnable() {
+            @Override
+            public void run() {
+                scheduleGlassRefresh();
+            }
+        });
+
+        findViewById(R.id.mobile_tab_home).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectMobileHome();
+            }
+        });
+        findViewById(R.id.mobile_tab_shorts).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setActiveMobileTab(MOBILE_TAB_SHORTS);
+                hideSuggestions();
+                hideKeyboard();
+                showSubTabs(View.NO_ID, shortsSubTabs(), true);
+                loadVideos("youtube shorts trending bangla", getString(R.string.section_shorts));
+            }
+        });
+        findViewById(R.id.mobile_tab_categories).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showMobileCategoriesDialog();
+            }
+        });
+        findViewById(R.id.mobile_tab_library).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setActiveMobileTab(MOBILE_TAB_LIBRARY);
+                showSubTabs(View.NO_ID, historySubTabs(), false);
+                showWatchHistory();
+            }
+        });
+        findViewById(R.id.mobile_tab_profile).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showMobileProfileDialog();
+            }
+        });
+
+        setActiveMobileTab(MOBILE_TAB_HOME);
+    }
+
+    private void adjustMobilePillWidth() {
+        if (mobileBottomNav == null) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+        int horizontalMargin = Math.round(14f * density);
+        int maxPillWidth = Math.round(460f * density);
+        int desired = Math.min(screenWidth - (horizontalMargin * 2), maxPillWidth);
+        ViewGroup.LayoutParams lp = mobileBottomNav.getLayoutParams();
+        if (lp != null && lp.width != desired) {
+            lp.width = desired;
+            mobileBottomNav.setLayoutParams(lp);
+        }
+    }
+
+    private void scheduleGlassRefresh() {
+        if (isTvMode || glassNavBg == null || glassRefreshScheduled) {
+            return;
+        }
+        glassRefreshScheduled = true;
+        mainHandler.postDelayed(refreshGlassRunnable, 60);
+    }
+
+    private void setActiveMobileTab(int tabIndex) {
+        activeMobileTab = tabIndex;
+        if (mobileNavIcons == null || mobileNavLabels == null) {
+            return;
+        }
+        int activeColor = Color.parseColor("#FF2636");
+        int inactiveColor = Color.parseColor("#F0F0F0");
+        for (int i = 0; i < mobileNavIcons.length; i++) {
+            boolean active = (i == tabIndex);
+            mobileNavIcons[i].setActive(active);
+            mobileNavLabels[i].setTextColor(active ? activeColor : inactiveColor);
+            mobileNavLabels[i].setTypeface(null, active ? Typeface.BOLD : Typeface.NORMAL);
+        }
+    }
+
+    private void selectMobileHome() {
+        setActiveMobileTab(MOBILE_TAB_HOME);
+        hideSuggestions();
+        hideKeyboard();
+        showSubTabs(View.NO_ID, homeSubTabs(), true);
+        loadVideos(null, getString(R.string.section_home));
+    }
+
+    private void showMobileCategoriesDialog() {
+        final String[] names = new String[]{
+                "🎬   Movies",
+                "🎭   Drama",
+                "🎵   Songs",
+                "📺   Cartoons",
+                "⚽   Sports",
+                "📰   News"
+        };
+        final String[] titles = new String[]{"Movies", "Drama", "Songs", "Cartoons", "Sports", "News"};
+        final SubTab[][] tabSets = new SubTab[][]{
+                moviesSubTabs(),
+                dramaSubTabs(),
+                songsSubTabs(),
+                cartoonsSubTabs(),
+                sportsSubTabs(),
+                newsSubTabs()
+        };
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.choose_category)
+                .setItems(names, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        setActiveMobileTab(MOBILE_TAB_CATEGORIES);
+                        hideSuggestions();
+                        hideKeyboard();
+                        SubTab[] tabs = tabSets[which];
+                        showSubTabs(View.NO_ID, tabs, true);
+                        loadVideos(tabs[0].query, titles[which]);
+                    }
+                })
+                .create();
+        dialog.show();
+        styleGlassDialogWindow(dialog);
+    }
+
+    private void showMobileProfileDialog() {
+        int watchedCount = HistoryRepository.getHistory(this).size();
+        String[] options = new String[]{
+                "🔄   Check for Updates (v" + BuildConfig.VERSION_NAME + ")",
+                "🕒   Watch History (" + watchedCount + ")",
+                "🗑   Clear Watch History",
+                "ℹ   " + getString(R.string.splash_credit)
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.profile_title)
+                .setItems(options, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == 0) {
+                            UpdateManager.showUpdateMenuDialog(MainActivity.this);
+                        } else if (which == 1) {
+                            setActiveMobileTab(MOBILE_TAB_LIBRARY);
+                            showSubTabs(View.NO_ID, historySubTabs(), false);
+                            showWatchHistory();
+                        } else if (which == 2) {
+                            HistoryRepository.clearHistory(MainActivity.this);
+                            Toast.makeText(MainActivity.this, "Watch history cleared", Toast.LENGTH_SHORT).show();
+                            if (activeMobileTab == MOBILE_TAB_LIBRARY) {
+                                showWatchHistory();
+                            }
+                        } else {
+                            Toast.makeText(
+                                    MainActivity.this,
+                                    getString(R.string.app_name) + " v" + BuildConfig.VERSION_NAME + " • " + getString(R.string.splash_credit),
+                                    Toast.LENGTH_LONG
+                            ).show();
+                        }
+                    }
+                })
+                .create();
+        dialog.show();
+        styleGlassDialogWindow(dialog);
+    }
+
+    private void styleGlassDialogWindow(AlertDialog dialog) {
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(R.drawable.glass_dialog_bg);
+        }
+    }
+
+    private SubTab[] shortsSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "youtube shorts trending bangla"),
+                new SubTab("Comedy", "bangla funny shorts"),
+                new SubTab("Music", "music status shorts"),
+                new SubTab("Cricket", "cricket shorts highlights"),
+                new SubTab("Viral", "viral trending shorts")
+        };
     }
 
     private void setupSidebar() {
@@ -389,7 +670,7 @@ public class MainActivity extends Activity {
             tabBtn.setFocusable(true);
             tabBtn.setNextFocusUpId(R.id.search_input);
             tabBtn.setNextFocusDownId(R.id.video_grid);
-            if (i == 0) {
+            if (i == 0 && leftFocusNavId != View.NO_ID) {
                 tabBtn.setNextFocusLeftId(leftFocusNavId);
             }
             tabBtn.setText(tab.label);
@@ -465,6 +746,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean anySidebarHasFocus() {
+        if (!isTvMode || navEntries == null) {
+            return false;
+        }
         for (NavEntry entry : navEntries) {
             if (entry.button.hasFocus()) {
                 return true;
@@ -474,6 +758,9 @@ public class MainActivity extends Activity {
     }
 
     private void setSidebarExpanded(boolean expanded) {
+        if (!isTvMode || sidebarScroll == null || sidebarBrandText == null || navEntries == null) {
+            return;
+        }
         if (isSidebarExpanded == expanded && sidebarBrandText.getVisibility() == (expanded ? View.VISIBLE : View.GONE)) {
             return;
         }
@@ -494,6 +781,9 @@ public class MainActivity extends Activity {
     }
 
     private void setActiveNav(Button btn) {
+        if (!isTvMode) {
+            return;
+        }
         if (activeNavButton != null) {
             activeNavButton.setSelected(false);
         }
@@ -584,10 +874,17 @@ public class MainActivity extends Activity {
 
         videoGrid.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override
-            public void onScrollStateChanged(AbsListView view, int scrollState) {}
+            public void onScrollStateChanged(AbsListView view, int scrollState) {
+                if (!isTvMode && glassNavBg != null) {
+                    glassNavBg.refreshGlass();
+                }
+            }
 
             @Override
             public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+                if (!isTvMode && glassNavBg != null) {
+                    glassNavBg.refreshGlass();
+                }
                 if (totalItemCount > 0 && (firstVisibleItem + visibleItemCount) >= totalItemCount - 4) {
                     loadMoreVideos();
                 }
@@ -740,7 +1037,11 @@ public class MainActivity extends Activity {
         hideSuggestions();
         String query = searchInput.getText().toString().trim();
         if (query.isEmpty()) {
-            selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+            if (isTvMode) {
+                selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+            } else {
+                selectMobileHome();
+            }
             return;
         }
         setActiveNav(navSearch);
@@ -791,8 +1092,11 @@ public class MainActivity extends Activity {
                             } else {
                                 statusText.setVisibility(View.GONE);
                                 videoGrid.setSelection(0);
-                                videoGrid.requestFocus();
+                                if (isTvMode) {
+                                    videoGrid.requestFocus();
+                                }
                             }
+                            scheduleGlassRefresh();
                         }
                     });
                 } catch (final Exception e) {
@@ -836,6 +1140,7 @@ public class MainActivity extends Activity {
                             isLoadingMore = false;
                             loadingBar.setVisibility(View.GONE);
                             adapter.addItems(more);
+                            scheduleGlassRefresh();
                         }
                     });
                 } catch (Exception ignored) {
@@ -862,7 +1167,7 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+        if (isTvMode && event.getAction() == KeyEvent.ACTION_DOWN) {
             int keyCode = event.getKeyCode();
             if (keyCode == KeyEvent.KEYCODE_SEARCH) {
                 setActiveNav(navSearch);
@@ -872,7 +1177,9 @@ public class MainActivity extends Activity {
             }
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO) {
                 View target = activeNavButton != null ? activeNavButton : navHome;
-                target.requestFocus();
+                if (target != null) {
+                    target.requestFocus();
+                }
                 return true;
             }
         }
@@ -885,9 +1192,16 @@ public class MainActivity extends Activity {
             hideSuggestions();
             return;
         }
-        if (!anySidebarHasFocus()) {
-            View target = activeNavButton != null ? activeNavButton : navHome;
-            target.requestFocus();
+        if (isTvMode) {
+            if (!anySidebarHasFocus()) {
+                View target = activeNavButton != null ? activeNavButton : navHome;
+                if (target != null) {
+                    target.requestFocus();
+                }
+                return;
+            }
+        } else if (activeMobileTab != MOBILE_TAB_HOME) {
+            selectMobileHome();
             return;
         }
         if (backExitPending) {
@@ -916,6 +1230,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        ThumbnailLoader.setOnLoadedListener(null);
         mainHandler.removeCallbacksAndMessages(null);
         feedExecutor.shutdownNow();
         suggestionExecutor.shutdownNow();

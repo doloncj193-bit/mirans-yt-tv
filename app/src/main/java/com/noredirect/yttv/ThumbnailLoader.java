@@ -30,8 +30,13 @@ public final class ThumbnailLoader {
 
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(3);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile Runnable onLoadedListener;
 
     private ThumbnailLoader() {}
+
+    public static void setOnLoadedListener(Runnable listener) {
+        onLoadedListener = listener;
+    }
 
     public static void load(final String url, final ImageView imageView) {
         imageView.setTag(url);
@@ -61,6 +66,10 @@ public final class ThumbnailLoader {
                         Object tag = imageView.getTag();
                         if (url.equals(tag)) {
                             imageView.setImageBitmap(bmp);
+                            Runnable listener = onLoadedListener;
+                            if (listener != null) {
+                                listener.run();
+                            }
                         }
                     }
                 });

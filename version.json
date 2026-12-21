@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "2.2.5",
+  "versionCode": 10,
+  "versionName": "2.3.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Fixed video stuttering/buffering with 2MB chunked Range streaming (6x faster CDN speed) and tuned playback buffer."
+  "notes": "Mobile-only floating liquid-glass bottom navigation bar (Home, Shorts, Categories, Library, Profile). TV sidebar layout remains unchanged."
 }
