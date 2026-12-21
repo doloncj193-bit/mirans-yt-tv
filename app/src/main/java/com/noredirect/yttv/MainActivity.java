@@ -1,5 +1,6 @@
 package com.noredirect.yttv;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.UiModeManager;
@@ -206,7 +207,17 @@ public class MainActivity extends Activity {
         if (isTvMode) {
             selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
         } else {
+            maybeRequestNotificationPermission();
             selectMobileHome();
+        }
+    }
+
+    private void maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 401);
+            }
         }
     }
 
@@ -241,7 +252,11 @@ public class MainActivity extends Activity {
     protected void onPause() {
         mainHandler.removeCallbacks(miniProgressTicker);
         if (!isTvMode && !isOpeningPlayer && PlayerHolder.isMinimized()) {
-            PlayerHolder.pauseIfPlaying();
+            if (PlayerHolder.isBackgroundPlayEnabled(this)) {
+                PlaybackService.sync(this);
+            } else {
+                PlayerHolder.pauseIfPlaying();
+            }
         }
         super.onPause();
     }
@@ -379,6 +394,9 @@ public class MainActivity extends Activity {
                         boolean willPlay = !p.isPlaying();
                         p.setPlayWhenReady(willPlay);
                         miniBtnPlayPause.setText(willPlay ? "❚❚" : "▶");
+                        if (PlayerHolder.isBackgroundPlayEnabled(MainActivity.this)) {
+                            PlaybackService.sync(MainActivity.this);
+                        }
                     }
                 }
             });
@@ -438,6 +456,7 @@ public class MainActivity extends Activity {
         if (miniPlayerCard != null) {
             miniPlayerCard.setVisibility(View.GONE);
         }
+        PlaybackService.stop(this);
         PlayerHolder.clearAndRelease();
     }
 
@@ -579,8 +598,10 @@ public class MainActivity extends Activity {
 
     private void showMobileProfileDialog() {
         int watchedCount = HistoryRepository.getHistory(this).size();
+        final boolean bgEnabled = PlayerHolder.isBackgroundPlayEnabled(this);
         String[] options = new String[]{
                 "🔄   Check for Updates (v" + BuildConfig.VERSION_NAME + ")",
+                "🎧   Background Play: " + (bgEnabled ? "ON" : "OFF"),
                 "🕒   Watch History (" + watchedCount + ")",
                 "🗑   Clear Watch History",
                 "ℹ   " + getString(R.string.splash_credit)
@@ -593,12 +614,25 @@ public class MainActivity extends Activity {
                         if (which == 0) {
                             UpdateManager.showUpdateMenuDialog(MainActivity.this);
                         } else if (which == 1) {
+                            boolean next = !bgEnabled;
+                            PlayerHolder.setBackgroundPlayEnabled(MainActivity.this, next);
+                            if (!next) {
+                                PlaybackService.stop(MainActivity.this);
+                            } else if (PlayerHolder.hasActiveSession()) {
+                                PlaybackService.sync(MainActivity.this);
+                            }
+                            Toast.makeText(
+                                    MainActivity.this,
+                                    "Background Play: " + (next ? "ON (screen-off playback active)" : "OFF"),
+                                    Toast.LENGTH_SHORT
+                            ).show();
+                        } else if (which == 2) {
                             setActiveMobileTab(MOBILE_TAB_LIBRARY);
                             setActiveMobileCategoryChip(null);
                             setMobileCategoriesVisible(false);
                             showSubTabs(View.NO_ID, historySubTabs(), false);
                             showWatchHistory();
-                        } else if (which == 2) {
+                        } else if (which == 3) {
                             HistoryRepository.clearHistory(MainActivity.this);
                             Toast.makeText(MainActivity.this, "Watch history cleared", Toast.LENGTH_SHORT).show();
                             if (activeMobileTab == MOBILE_TAB_LIBRARY) {
@@ -1473,6 +1507,7 @@ public class MainActivity extends Activity {
                 miniPlayerView.setPlayer(null);
             }
             if (isFinishing()) {
+                PlaybackService.stop(this);
                 PlayerHolder.clearAndRelease();
             }
         }

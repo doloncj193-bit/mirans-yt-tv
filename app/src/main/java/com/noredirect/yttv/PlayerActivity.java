@@ -653,6 +653,9 @@ public class PlayerActivity extends Activity {
         currentQualityIndex = index;
         if (!isTvMode) {
             PlayerHolder.setQualityIndex(index);
+            if (PlayerHolder.isBackgroundPlayEnabled(this)) {
+                PlaybackService.sync(this);
+            }
         }
         YouTubeRepository.QualityOption option = currentVideo.qualities.get(index);
         btnQuality.setText(getString(R.string.quality_label, option.label));
@@ -835,6 +838,9 @@ public class PlayerActivity extends Activity {
         } else {
             player.play();
             showHud("▶ Playing");
+        }
+        if (!isTvMode && PlayerHolder.isBackgroundPlayEnabled(this)) {
+            PlaybackService.sync(this);
         }
         updatePlayPauseLabel();
     }
@@ -1209,7 +1215,11 @@ public class PlayerActivity extends Activity {
     protected void onPause() {
         super.onPause();
         if (!isMinimizing && !isOpeningRelated && player != null) {
-            player.pause();
+            if (!isTvMode && PlayerHolder.isBackgroundPlayEnabled(this) && PlayerHolder.hasActiveSession()) {
+                PlaybackService.sync(this);
+            } else {
+                player.pause();
+            }
         }
     }
 
@@ -1226,7 +1236,9 @@ public class PlayerActivity extends Activity {
                 player.release();
                 player = null;
             }
-        } else if (!isMinimizing && !isOpeningRelated && !PlayerHolder.isMinimized()) {
+        } else if (!isMinimizing && !isOpeningRelated && !PlayerHolder.isMinimized()
+                && !PlayerHolder.isBackgroundPlayEnabled(this)) {
+            PlaybackService.stop(this);
             PlayerHolder.clearAndRelease();
         }
         super.onDestroy();

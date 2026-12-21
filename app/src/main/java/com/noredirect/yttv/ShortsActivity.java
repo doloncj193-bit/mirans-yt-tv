@@ -205,6 +205,7 @@ public class ShortsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         PlayerHolder.pauseIfPlaying();
+        PlaybackService.stop(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setImmersiveUi();
         setContentView(R.layout.activity_shorts);

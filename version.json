@@ -1,6 +1,6 @@
 {
-  "versionCode": 21,
-  "versionName": "2.6.0",
+  "versionCode": 22,
+  "versionName": "2.7.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Floating bottom-right mini-player on mobile: pressing Back from a video smoothly minimizes playback above the liquid-glass bottom nav bar with Play/Pause, Close (X), progress bar, and tap-to-expand without reloading. TV version remains unchanged."
+  "notes": "Added Background Play (screen-off & app-switch audio playback) with a persistent Play/Pause/Close notification and toggle in Profile (enabled by default on mobile). TV version remains unchanged."
 }

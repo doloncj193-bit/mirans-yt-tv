@@ -1,11 +1,14 @@
 package com.noredirect.yttv;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Build;
 
+import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.exoplayer2.audio.AudioAttributes;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
 
@@ -15,6 +18,8 @@ import com.google.android.exoplayer2.source.hls.HlsMediaSource;
  */
 public final class PlayerHolder {
 
+    private static final String PREFS_NAME = "noredirect_yt_prefs";
+    private static final String KEY_BACKGROUND_PLAY = "pref_background_play";
     private static final String STREAM_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -63,8 +68,30 @@ public final class PlayerHolder {
             player = new ExoPlayer.Builder(appCtx, renderersFactory)
                     .setLoadControl(loadControl)
                     .build();
+            AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.CONTENT_TYPE_MOVIE)
+                    .build();
+            player.setAudioAttributes(audioAttrs, true);
+            player.setWakeMode(C.WAKE_MODE_NETWORK);
         }
         return player;
+    }
+
+    public static boolean isBackgroundPlayEnabled(Context context) {
+        if (context == null) {
+            return true;
+        }
+        SharedPreferences sp = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return sp.getBoolean(KEY_BACKGROUND_PLAY, true);
+    }
+
+    public static void setBackgroundPlayEnabled(Context context, boolean enabled) {
+        if (context == null) {
+            return;
+        }
+        SharedPreferences sp = context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        sp.edit().putBoolean(KEY_BACKGROUND_PLAY, enabled).apply();
     }
 
     public static ExoPlayer getPlayer() {
