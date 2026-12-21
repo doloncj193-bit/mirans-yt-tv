@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "2.2.2",
+  "versionCode": 7,
+  "versionName": "2.2.3",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Reliable startup auto-update popup when opening the app, plus 1080p HTTP 403 fix and mobile player UI."
+  "notes": "Personalized Home feed based on your most-watched channels and video types, localized for BD."
 }

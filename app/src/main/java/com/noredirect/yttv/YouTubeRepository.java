@@ -90,22 +90,38 @@ public final class YouTubeRepository {
     }
 
     /**
-     * Stateful paginated session for Trending or Search feeds.
+     * Stateful paginated session for Home (personalized or localized Trending) or Search feeds.
      * Supports fetching multiple pages initially and loading more on scroll.
      */
     public static class FeedSession {
-        private final boolean isTrending;
+        private final boolean isHomeFeed;
+        private final List<String> homeSeeds;
+        private int seedIndex = 0;
         private ListExtractor<?> extractor;
         private Page nextPage;
         private boolean fallbackToTrendingSearch = false;
         private final Set<String> seenUrls = new HashSet<>();
 
         public FeedSession(String searchQuery) throws Exception {
+            this(searchQuery, null, null);
+        }
+
+        public FeedSession(String searchQuery, List<String> homeSeeds, Set<String> skipWatchedUrls) throws Exception {
+            if (skipWatchedUrls != null) {
+                this.seenUrls.addAll(skipWatchedUrls);
+            }
             if (searchQuery == null || searchQuery.trim().isEmpty()) {
-                this.isTrending = true;
-                this.extractor = ServiceList.YouTube.getKioskList().getDefaultKioskExtractor();
+                this.isHomeFeed = true;
+                this.homeSeeds = homeSeeds != null ? new ArrayList<>(homeSeeds) : new ArrayList<String>();
+                if (!this.homeSeeds.isEmpty()) {
+                    this.extractor = ServiceList.YouTube.getSearchExtractor(this.homeSeeds.get(0));
+                    this.seedIndex = 1;
+                } else {
+                    this.extractor = ServiceList.YouTube.getKioskList().getDefaultKioskExtractor();
+                }
             } else {
-                this.isTrending = false;
+                this.isHomeFeed = false;
+                this.homeSeeds = Collections.emptyList();
                 this.extractor = ServiceList.YouTube.getSearchExtractor(searchQuery.trim());
             }
         }
@@ -116,6 +132,33 @@ public final class YouTubeRepository {
             List<VideoItem> collected = collectUnique(page.getItems());
             nextPage = page.hasNextPage() ? page.getNextPage() : null;
 
+            // If personalized Home has multiple watched seeds, mix results from all seeds
+            // so Home shows a fresh, varied mix of the user's favorite types of videos.
+            if (isHomeFeed && homeSeeds.size() > 1) {
+                List<List<VideoItem>> buckets = new ArrayList<>();
+                buckets.add(collected);
+                while (seedIndex < homeSeeds.size()) {
+                    try {
+                        SearchExtractor seedEx = ServiceList.YouTube.getSearchExtractor(homeSeeds.get(seedIndex));
+                        seedIndex++;
+                        seedEx.fetchPage();
+                        ListExtractor.InfoItemsPage<?> seedPage = seedEx.getInitialPage();
+                        buckets.add(collectUnique(seedPage.getItems()));
+                        if (seedPage.hasNextPage()) {
+                            extractor = seedEx;
+                            nextPage = seedPage.getNextPage();
+                        }
+                    } catch (Exception ignored) {
+                        seedIndex++;
+                    }
+                }
+                List<VideoItem> mixed = interleaveBuckets(buckets);
+                if (mixed.size() >= INITIAL_TARGET_VIDEOS || !hasMore()) {
+                    return mixed;
+                }
+                collected = mixed;
+            }
+
             int pagesFetched = 1;
             while (collected.size() < INITIAL_TARGET_VIDEOS && pagesFetched < MAX_INITIAL_PAGES) {
                 List<VideoItem> more = fetchNextInternal();
@@ -125,11 +168,33 @@ public final class YouTubeRepository {
                 collected.addAll(more);
                 pagesFetched++;
             }
+            if (isHomeFeed && homeSeeds.isEmpty() && collected.size() > 1) {
+                // Lightly rotate default Home order so reopening Home doesn't always look identical.
+                Collections.shuffle(collected.subList(0, Math.min(12, collected.size())));
+            }
             return collected;
         }
 
+        private List<VideoItem> interleaveBuckets(List<List<VideoItem>> buckets) {
+            List<VideoItem> result = new ArrayList<>();
+            int maxLen = 0;
+            for (List<VideoItem> b : buckets) {
+                if (b.size() > maxLen) {
+                    maxLen = b.size();
+                }
+            }
+            for (int i = 0; i < maxLen; i++) {
+                for (List<VideoItem> b : buckets) {
+                    if (i < b.size()) {
+                        result.add(b.get(i));
+                    }
+                }
+            }
+            return result;
+        }
+
         public boolean hasMore() {
-            return nextPage != null || (isTrending && !fallbackToTrendingSearch);
+            return nextPage != null || (isHomeFeed && !fallbackToTrendingSearch);
         }
 
         public List<VideoItem> loadNextPage() throws Exception {
@@ -138,10 +203,9 @@ public final class YouTubeRepository {
 
         private List<VideoItem> fetchNextInternal() throws Exception {
             if (nextPage == null) {
-                if (isTrending && !fallbackToTrendingSearch) {
-                    // Trending kiosk often ends after ~20-30 items; continue seamlessly with popular search.
+                if (isHomeFeed && !fallbackToTrendingSearch) {
                     fallbackToTrendingSearch = true;
-                    extractor = ServiceList.YouTube.getSearchExtractor("trending videos today");
+                    extractor = ServiceList.YouTube.getSearchExtractor("bangla trending videos today");
                     extractor.fetchPage();
                     ListExtractor.InfoItemsPage<?> fallbackPage = extractor.getInitialPage();
                     nextPage = fallbackPage.hasNextPage() ? fallbackPage.getNextPage() : null;

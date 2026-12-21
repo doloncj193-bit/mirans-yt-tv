@@ -5,6 +5,7 @@ import androidx.multidex.MultiDexApplication;
 
 import org.conscrypt.Conscrypt;
 import org.schabi.newpipe.extractor.NewPipe;
+import org.schabi.newpipe.extractor.localization.ContentCountry;
 import org.schabi.newpipe.extractor.localization.Localization;
 
 import java.net.Inet4Address;
@@ -33,7 +34,7 @@ public class YtApp extends MultiDexApplication {
 
         sharedHttpClient = buildHttpClient();
         DownloaderImpl downloader = DownloaderImpl.init(sharedHttpClient);
-        NewPipe.init(downloader, new Localization("en", "US"));
+        NewPipe.init(downloader, new Localization("en", "BD"), new ContentCountry("BD"));
     }
 
     private void installConscrypt() {

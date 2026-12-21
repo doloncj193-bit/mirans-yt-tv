@@ -8,6 +8,7 @@
     <string name="search_hint">Search</string>
 
     <string name="section_home">Home • Trending</string>
+    <string name="section_home_for_you">Home • For You</string>
     <string name="section_search">Search: %1$s</string>
     <string name="section_history">Watch History</string>
     <string name="history_empty">No videos watched yet.</string>
