@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "3.1.0",
+  "versionCode": 33,
+  "versionName": "3.1.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "YouTube-style drag-to-mini gesture on mobile: swipe down on the playing video to smoothly shrink and dock it into the bottom-right mini-player (and swipe down in landscape to return to portrait). TV version remains unchanged."
+  "notes": "Updated splash screen to match your design: edge-to-edge dark plum-to-slate atmospheric gradient with warm ambient glow, centered ZuZu Tube logo, and bottom Developed By Minhaj (with Minhaj in red)."
 }
