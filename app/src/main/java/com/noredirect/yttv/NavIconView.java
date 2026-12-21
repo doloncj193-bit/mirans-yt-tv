@@ -21,6 +21,9 @@ public class NavIconView extends View {
     public static final int ICON_CATEGORIES = 2;
     public static final int ICON_LIBRARY = 3;
     public static final int ICON_PROFILE = 4;
+    public static final int ICON_BACK = 5;
+    public static final int ICON_VOL_ON = 6;
+    public static final int ICON_VOL_OFF = 7;
 
     private static final int COLOR_ACTIVE = Color.parseColor("#FF2636");
     private static final int COLOR_INACTIVE = Color.parseColor("#F2F2F2");
@@ -106,6 +109,15 @@ public class NavIconView extends View {
                 break;
             case ICON_PROFILE:
                 drawProfile(canvas);
+                break;
+            case ICON_BACK:
+                drawBackArrow(canvas);
+                break;
+            case ICON_VOL_ON:
+                drawVolume(canvas, false);
+                break;
+            case ICON_VOL_OFF:
+                drawVolume(canvas, true);
                 break;
             default:
                 break;
@@ -234,6 +246,43 @@ public class NavIconView extends View {
             path.cubicTo(16.2f, 13.6f, 19.5f, 15.7f, 19.5f, 20f);
             path.close();
             canvas.drawPath(path, strokePaint);
+        }
+    }
+
+    private void drawBackArrow(Canvas canvas) {
+        strokePaint.setColor(Color.WHITE);
+        strokePaint.setStrokeWidth(2.15f);
+        // Centered chevron + shaft (YouTube Shorts back arrow)
+        path.reset();
+        path.moveTo(11.6f, 5.5f);
+        path.lineTo(5.2f, 12f);
+        path.lineTo(11.6f, 18.5f);
+        canvas.drawPath(path, strokePaint);
+        canvas.drawLine(5.8f, 12f, 19.2f, 12f, strokePaint);
+    }
+
+    private void drawVolume(Canvas canvas, boolean muted) {
+        strokePaint.setColor(Color.WHITE);
+        strokePaint.setStrokeWidth(1.9f);
+        // Speaker body
+        path.reset();
+        path.moveTo(4f, 9.2f);
+        path.lineTo(8.2f, 9.2f);
+        path.lineTo(13f, 5.2f);
+        path.lineTo(13f, 18.8f);
+        path.lineTo(8.2f, 14.8f);
+        path.lineTo(4f, 14.8f);
+        path.close();
+        canvas.drawPath(path, strokePaint);
+
+        if (muted) {
+            canvas.drawLine(16.2f, 9.2f, 20.6f, 14.8f, strokePaint);
+            canvas.drawLine(20.6f, 9.2f, 16.2f, 14.8f, strokePaint);
+        } else {
+            rect.set(12.2f, 8.6f, 17.6f, 15.4f);
+            canvas.drawArc(rect, -52f, 104f, false, strokePaint);
+            rect.set(11.2f, 5.8f, 20.8f, 18.2f);
+            canvas.drawArc(rect, -50f, 100f, false, strokePaint);
         }
     }
 }

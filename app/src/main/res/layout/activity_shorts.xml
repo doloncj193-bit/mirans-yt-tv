@@ -65,18 +65,20 @@
         android:paddingEnd="12dp"
         android:paddingBottom="18dp">
 
-        <Button
+        <FrameLayout
             android:id="@+id/shorts_btn_back"
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:background="@drawable/mobile_circle_btn_bg"
-            android:gravity="center"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="‹"
-            android:textColor="#FFFFFF"
-            android:textSize="24sp" />
+            android:clickable="true"
+            android:focusable="true">
+
+            <com.noredirect.yttv.NavIconView
+                android:id="@+id/shorts_icon_back"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_gravity="center" />
+        </FrameLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -123,19 +125,21 @@
             android:textSize="12sp"
             android:textStyle="bold" />
 
-        <Button
+        <FrameLayout
             android:id="@+id/shorts_btn_mute"
             android:layout_width="38dp"
             android:layout_height="38dp"
             android:layout_marginStart="8dp"
             android:background="@drawable/mobile_circle_btn_bg"
-            android:gravity="center"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:padding="0dp"
-            android:text="🔊"
-            android:textColor="#FFFFFF"
-            android:textSize="16sp" />
+            android:clickable="true"
+            android:focusable="true">
+
+            <com.noredirect.yttv.NavIconView
+                android:id="@+id/shorts_icon_mute"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center" />
+        </FrameLayout>
     </LinearLayout>
 
 </FrameLayout>

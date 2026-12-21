@@ -132,7 +132,9 @@ public class ShortsActivity extends Activity {
     private Button btnRetry;
     private Button btnCategory;
     private Button btnQuality;
-    private Button btnMute;
+    private View btnMute;
+    private NavIconView iconBack;
+    private NavIconView iconMute;
 
     private PageSlot prevSlot;
     private PageSlot currSlot;
@@ -216,6 +218,10 @@ public class ShortsActivity extends Activity {
         btnCategory = findViewById(R.id.shorts_btn_category);
         btnQuality = findViewById(R.id.shorts_btn_quality);
         btnMute = findViewById(R.id.shorts_btn_mute);
+        iconBack = findViewById(R.id.shorts_icon_back);
+        iconMute = findViewById(R.id.shorts_icon_mute);
+        iconBack.setIconType(NavIconView.ICON_BACK);
+        iconMute.setIconType(NavIconView.ICON_VOL_ON);
 
         initPlayer();
         setupTopControls();
@@ -319,7 +325,7 @@ public class ShortsActivity extends Activity {
                 if (player != null) {
                     player.setVolume(isMuted ? 0f : 1f);
                 }
-                btnMute.setText(isMuted ? "🔇" : "🔊");
+                iconMute.setIconType(isMuted ? NavIconView.ICON_VOL_OFF : NavIconView.ICON_VOL_ON);
             }
         });
 

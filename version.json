@@ -1,6 +1,6 @@
 {
-  "versionCode": 16,
-  "versionName": "2.4.1",
+  "versionCode": 17,
+  "versionName": "2.4.2",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Refined mobile bottom nav into clearer iOS-style Liquid Glass: lighter blur, sheer translucent tint, saturation boost, subtle lens refraction zoom, crisp specular edge highlights, and legible text shadows."
+  "notes": "Replaced Shorts top-bar Back and Mute glyph/emoji icons with crisp, perfectly centered custom vector icons (works cleanly on Android 4.4 through Android 15+)."
 }
