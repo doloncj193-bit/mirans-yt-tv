@@ -19,9 +19,12 @@ import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
@@ -130,6 +133,7 @@ public class PlayerActivity extends Activity {
     private int transientRetryCount = 0;
     private boolean isUserSeeking = false;
     private boolean isMinimizing = false;
+    private boolean isDragAnimating = false;
     private boolean isOpeningRelated = false;
     private Player.Listener playerListener;
     private int firstRelatedCardId = View.NO_ID;
@@ -420,17 +424,114 @@ public class PlayerActivity extends Activity {
                     return false;
                 }
             });
+            final int touchSlop = ViewConfiguration.get(this).getScaledTouchSlop();
+            final float density = getResources().getDisplayMetrics().density;
+            final float flingDownVelocity = 750f * density;
+            final VelocityTracker[] dragTracker = new VelocityTracker[1];
+            final float[] dragState = new float[4]; // [downRawX, downRawY, lastDy, isDragging(0/1)]
+
             playerView.setOnTouchListener(new View.OnTouchListener() {
                 @Override
                 public boolean onTouch(View v, MotionEvent event) {
+                    if (isDragAnimating) {
+                        return true;
+                    }
                     if (event.getPointerCount() >= 2 && pinchDetector != null) {
+                        if (dragState[3] > 0f) {
+                            snapPlayerBackFromDrag();
+                            dragState[3] = 0f;
+                        }
                         pinchDetector.onTouchEvent(event);
                         return true;
                     }
                     if (pinchDetector != null) {
                         pinchDetector.onTouchEvent(event);
                     }
-                    return false;
+
+                    boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+                    switch (event.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            dragState[0] = event.getRawX();
+                            dragState[1] = event.getRawY();
+                            dragState[2] = 0f;
+                            dragState[3] = 0f;
+                            if (dragTracker[0] != null) {
+                                dragTracker[0].recycle();
+                            }
+                            dragTracker[0] = VelocityTracker.obtain();
+                            dragTracker[0].addMovement(event);
+                            return false;
+
+                        case MotionEvent.ACTION_MOVE:
+                            if (dragTracker[0] != null) {
+                                dragTracker[0].addMovement(event);
+                            }
+                            float dx = event.getRawX() - dragState[0];
+                            float dy = event.getRawY() - dragState[1];
+                            if (dragState[3] == 0f && dy > touchSlop && Math.abs(dy) > Math.abs(dx) * 1.1f) {
+                                dragState[3] = 1f;
+                                handler.removeCallbacks(hideOverlayRunnable);
+                            }
+                            if (dragState[3] > 0f) {
+                                float clampedDy = Math.max(0f, dy);
+                                dragState[2] = clampedDy;
+                                if (!isLandscape) {
+                                    applyDragMinimizeTransform(clampedDy);
+                                }
+                                return true;
+                            }
+                            return false;
+
+                        case MotionEvent.ACTION_UP:
+                            if (dragState[3] > 0f) {
+                                float yVel = 0f;
+                                if (dragTracker[0] != null) {
+                                    dragTracker[0].addMovement(event);
+                                    dragTracker[0].computeCurrentVelocity(1000);
+                                    yVel = dragTracker[0].getYVelocity();
+                                    dragTracker[0].recycle();
+                                    dragTracker[0] = null;
+                                }
+                                float dyUp = dragState[2];
+                                dragState[3] = 0f;
+                                if (isLandscape) {
+                                    if (dyUp > 100f * density || yVel > flingDownVelocity) {
+                                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                                    }
+                                } else {
+                                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                                    float threshold = screenH * 0.16f;
+                                    if (dyUp > threshold || yVel > flingDownVelocity) {
+                                        animateMinimizeToCorner();
+                                    } else {
+                                        snapPlayerBackFromDrag();
+                                    }
+                                }
+                                return true;
+                            }
+                            if (dragTracker[0] != null) {
+                                dragTracker[0].recycle();
+                                dragTracker[0] = null;
+                            }
+                            return false;
+
+                        case MotionEvent.ACTION_CANCEL:
+                            if (dragTracker[0] != null) {
+                                dragTracker[0].recycle();
+                                dragTracker[0] = null;
+                            }
+                            if (dragState[3] > 0f) {
+                                dragState[3] = 0f;
+                                if (!isLandscape) {
+                                    snapPlayerBackFromDrag();
+                                }
+                                return true;
+                            }
+                            return false;
+
+                        default:
+                            return false;
+                    }
                 }
             });
         }
@@ -522,8 +623,8 @@ public class PlayerActivity extends Activity {
                     boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
                     if (isLandscape) {
                         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
-                    } else {
-                        minimizeAndFinish();
+                    } else if (!isDragAnimating) {
+                        animateMinimizeToCorner();
                     }
                 }
             });
@@ -972,6 +1073,120 @@ public class PlayerActivity extends Activity {
         finish();
     }
 
+    private void applyDragMinimizeTransform(float dy) {
+        if (mobilePlayerContainer == null) {
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int cw = mobilePlayerContainer.getWidth();
+        int ch = mobilePlayerContainer.getHeight();
+        if (cw <= 0 || ch <= 0) {
+            return;
+        }
+
+        float maxDrag = Math.max(1f, screenH * 0.48f);
+        float progress = Math.max(0f, Math.min(1f, dy / maxDrag));
+        float targetScale = Math.max(0.36f, Math.min(0.62f, (176f * density) / cw));
+        float scale = 1f - progress * (1f - targetScale);
+        float targetTx = -14f * density;
+        float targetTy = Math.max(0f, screenH - (ch * targetScale) - (92f * density));
+
+        mobilePlayerContainer.setPivotX(cw);
+        mobilePlayerContainer.setPivotY(0f);
+        mobilePlayerContainer.setScaleX(scale);
+        mobilePlayerContainer.setScaleY(scale);
+        mobilePlayerContainer.setTranslationX(progress * targetTx);
+        mobilePlayerContainer.setTranslationY(progress * targetTy);
+
+        if (mobileWatchFeed != null) {
+            mobileWatchFeed.setAlpha(Math.max(0f, 1f - progress * 1.4f));
+        }
+        if (controlsOverlay != null) {
+            controlsOverlay.setAlpha(Math.max(0f, 1f - progress * 2.8f));
+        }
+    }
+
+    private void snapPlayerBackFromDrag() {
+        if (mobilePlayerContainer == null) {
+            return;
+        }
+        isDragAnimating = true;
+        DecelerateInterpolator interp = new DecelerateInterpolator(1.6f);
+        mobilePlayerContainer.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .translationX(0f)
+                .translationY(0f)
+                .setDuration(190)
+                .setInterpolator(interp)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        isDragAnimating = false;
+                        if (controlsOverlay != null) {
+                            controlsOverlay.setAlpha(1f);
+                        }
+                        if (mobileWatchFeed != null) {
+                            mobileWatchFeed.setAlpha(1f);
+                        }
+                        scheduleAutoHide();
+                    }
+                })
+                .start();
+        if (mobileWatchFeed != null) {
+            mobileWatchFeed.animate().alpha(1f).setDuration(190).setInterpolator(interp).start();
+        }
+        if (controlsOverlay != null) {
+            controlsOverlay.animate().alpha(1f).setDuration(190).setInterpolator(interp).start();
+        }
+    }
+
+    private void animateMinimizeToCorner() {
+        if (isTvMode || !PlayerHolder.hasActiveSession() || mobilePlayerContainer == null) {
+            minimizeAndFinish();
+            return;
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int cw = mobilePlayerContainer.getWidth();
+        int ch = mobilePlayerContainer.getHeight();
+        if (cw <= 0 || ch <= 0) {
+            minimizeAndFinish();
+            return;
+        }
+
+        isDragAnimating = true;
+        float targetScale = Math.max(0.36f, Math.min(0.62f, (176f * density) / cw));
+        float targetTx = -14f * density;
+        float targetTy = Math.max(0f, screenH - (ch * targetScale) - (92f * density));
+
+        mobilePlayerContainer.setPivotX(cw);
+        mobilePlayerContainer.setPivotY(0f);
+        DecelerateInterpolator interp = new DecelerateInterpolator(1.6f);
+        if (mobileWatchFeed != null) {
+            mobileWatchFeed.animate().alpha(0f).setDuration(160).start();
+        }
+        if (controlsOverlay != null) {
+            controlsOverlay.animate().alpha(0f).setDuration(100).start();
+        }
+        mobilePlayerContainer.animate()
+                .scaleX(targetScale)
+                .scaleY(targetScale)
+                .translationX(targetTx)
+                .translationY(targetTy)
+                .setDuration(180)
+                .setInterpolator(interp)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        isDragAnimating = false;
+                        minimizeAndFinish();
+                    }
+                })
+                .start();
+    }
+
     private void minimizeAndFinish() {
         if (!isTvMode && PlayerHolder.hasActiveSession()) {
             isMinimizing = true;
@@ -981,6 +1196,7 @@ public class PlayerActivity extends Activity {
             }
             playerView.setPlayer(null);
             finish();
+            overridePendingTransition(0, 0);
             return;
         }
         finish();
@@ -1337,7 +1553,9 @@ public class PlayerActivity extends Activity {
             return;
         }
         if (!isTvMode) {
-            minimizeAndFinish();
+            if (!isDragAnimating) {
+                animateMinimizeToCorner();
+            }
             return;
         }
         if (controlsOverlay.getVisibility() == View.VISIBLE) {
