@@ -624,17 +624,31 @@ public final class YouTubeRepository {
         if (audioStreams == null || audioStreams.isEmpty()) {
             return null;
         }
+        boolean preferModerateBitrate = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.LOLLIPOP;
         AudioStream bestM4a = null;
         AudioStream fallback = null;
         for (AudioStream as : audioStreams) {
             if (as.getContent() == null || as.getContent().isEmpty()) {
                 continue;
             }
+            if (as.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) {
+                continue;
+            }
+            int br = as.getAverageBitrate();
             if (as.getFormat() == MediaFormat.M4A) {
-                if (bestM4a == null || as.getAverageBitrate() > bestM4a.getAverageBitrate()) {
+                if (bestM4a == null) {
+                    bestM4a = as;
+                } else if (preferModerateBitrate) {
+                    // On Android 4.4 low-RAM TVs, pick stable ~128kbps AAC over huge bitrates.
+                    int curDiff = Math.abs(bestM4a.getAverageBitrate() - 128);
+                    int newDiff = Math.abs(br - 128);
+                    if (newDiff < curDiff) {
+                        bestM4a = as;
+                    }
+                } else if (br > bestM4a.getAverageBitrate()) {
                     bestM4a = as;
                 }
-            } else if (fallback == null || as.getAverageBitrate() > fallback.getAverageBitrate()) {
+            } else if (fallback == null || br > fallback.getAverageBitrate()) {
                 fallback = as;
             }
         }

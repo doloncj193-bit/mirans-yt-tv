@@ -37,10 +37,12 @@ import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.MediaItem;
 import com.google.android.exoplayer2.PlaybackException;
 import com.google.android.exoplayer2.Player;
+import com.google.android.exoplayer2.source.BehindLiveWindowException;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
 import com.google.android.exoplayer2.source.hls.HlsMediaSource;
+import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout;
 import com.google.android.exoplayer2.ui.PlayerView;
 import com.google.android.exoplayer2.upstream.HttpDataSource;
@@ -62,8 +64,11 @@ public class PlayerActivity extends Activity {
 
     private static final String PREFS_NAME = "noredirect_yt_prefs";
     private static final String KEY_PREFERRED_HEIGHT = "pref_quality_height";
+    private static final String KEY_TV_PREFERRED_HEIGHT = "pref_tv_quality_height";
     private static final String KEY_VOLUME_PERCENT = "pref_player_volume_pct";
     private static final int DEFAULT_PREFERRED_HEIGHT = 1080;
+    private static final int DEFAULT_TV_PREFERRED_HEIGHT = 720;
+    private static final int MAX_TRANSIENT_RETRIES = 2;
     private static final int VOLUME_STEP_PERCENT = 5;
     private static final long SEEK_STEP_MS = 10_000L;
     private static final long OVERLAY_AUTO_HIDE_MS = 4500L;
@@ -116,6 +121,7 @@ public class PlayerActivity extends Activity {
 
     private YouTubeRepository.PlayableVideo currentVideo;
     private int currentQualityIndex = 0;
+    private int transientRetryCount = 0;
     private boolean isUserSeeking = false;
     private boolean isMinimizing = false;
     private boolean isOpeningRelated = false;
@@ -314,13 +320,26 @@ public class PlayerActivity extends Activity {
             hlsMediaSourceFactory = new HlsMediaSource.Factory(hlsOkHttpFactory);
 
             DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
-                    .setEnableDecoderFallback(true);
+                    .setEnableDecoderFallback(true)
+                    .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF);
 
+            // Cap adaptive HLS/auto tracks to 720p@30fps on older TVs so hardware decoders don't freeze.
+            DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
+            trackSelector.setParameters(
+                    trackSelector.buildUponParameters()
+                            .setMaxVideoSize(1280, 720)
+                            .setMaxVideoFrameRate(30)
+            );
+
+            // Memory-capped yet generous buffers prevent both Wi-Fi stuttering and OOM on 1GB TVs.
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(15_000, 25_000, 1_500, 2_500)
+                    .setBufferDurationsMs(20_000, 40_000, 2_500, 4_500)
+                    .setTargetBufferBytes(16 * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
 
             player = new ExoPlayer.Builder(this, renderersFactory)
+                    .setTrackSelector(trackSelector)
                     .setLoadControl(loadControl)
                     .build();
         } else {
@@ -328,6 +347,7 @@ public class PlayerActivity extends Activity {
             mediaSourceFactory = PlayerHolder.getMediaSourceFactory();
             hlsMediaSourceFactory = PlayerHolder.getHlsMediaSourceFactory();
         }
+        playerView.setKeepContentOnPlayerReset(true);
         playerView.setPlayer(player);
 
         playerListener = new Player.Listener() {
@@ -335,6 +355,9 @@ public class PlayerActivity extends Activity {
             public void onPlaybackStateChanged(int playbackState) {
                 boolean buffering = playbackState == Player.STATE_BUFFERING;
                 bufferingBar.setVisibility(buffering ? View.VISIBLE : View.GONE);
+                if (playbackState == Player.STATE_READY) {
+                    transientRetryCount = 0;
+                }
                 updatePlayPauseLabel();
             }
 
@@ -546,12 +569,16 @@ public class PlayerActivity extends Activity {
 
         if (video.qualities == null || video.qualities.isEmpty()) {
             bufferingBar.setVisibility(View.GONE);
+            showOverlay(false);
             Toast.makeText(this, R.string.no_playable_streams, Toast.LENGTH_LONG).show();
             return;
         }
 
-        int preferredHeight = prefs.getInt(KEY_PREFERRED_HEIGHT, DEFAULT_PREFERRED_HEIGHT);
+        int preferredHeight = isTvMode
+                ? prefs.getInt(KEY_TV_PREFERRED_HEIGHT, DEFAULT_TV_PREFERRED_HEIGHT)
+                : prefs.getInt(KEY_PREFERRED_HEIGHT, DEFAULT_PREFERRED_HEIGHT);
         currentQualityIndex = pickBestQualityIndex(video.qualities, preferredHeight);
+        transientRetryCount = 0;
         if (!isTvMode) {
             PlayerHolder.setLoadedVideo(video, currentQualityIndex);
         }
@@ -638,6 +665,22 @@ public class PlayerActivity extends Activity {
     }
 
     private int pickBestQualityIndex(List<YouTubeRepository.QualityOption> qualities, int preferredHeight) {
+        // On TV / Android 4.4 KitKat, always prefer universal H.264 (avc1) or HLS <= preferredHeight
+        // so older hardware decoders don't freeze on VP9/AV1.
+        if (isTvMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            for (int i = 0; i < qualities.size(); i++) {
+                YouTubeRepository.QualityOption q = qualities.get(i);
+                if (q.height <= preferredHeight && (q.isHls || q.codecRank >= 30)) {
+                    return i;
+                }
+            }
+            for (int i = 0; i < qualities.size(); i++) {
+                YouTubeRepository.QualityOption q = qualities.get(i);
+                if (q.isHls || q.codecRank >= 30) {
+                    return i;
+                }
+            }
+        }
         for (int i = 0; i < qualities.size(); i++) {
             if (qualities.get(i).height <= preferredHeight) {
                 return i;
@@ -684,12 +727,35 @@ public class PlayerActivity extends Activity {
     }
 
     private void handlePlaybackError(PlaybackException error) {
+        // Recover seamlessly when a Live HLS window falls behind.
+        Throwable cause = error.getCause();
+        if (cause instanceof BehindLiveWindowException && player != null) {
+            player.seekToDefaultPosition();
+            player.prepare();
+            return;
+        }
+
+        // Retry transient network/read errors at current position before dropping quality.
+        boolean isHttp403 = cause instanceof HttpDataSource.InvalidResponseCodeException
+                && ((HttpDataSource.InvalidResponseCodeException) cause).responseCode == 403;
+        boolean isCodecError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+                || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+                || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES;
+        if (!isHttp403 && !isCodecError && transientRetryCount < MAX_TRANSIENT_RETRIES && player != null) {
+            transientRetryCount++;
+            long pos = Math.max(0L, player.getCurrentPosition());
+            playQualityAt(currentQualityIndex, pos, true);
+            return;
+        }
+
         String reason = describePlaybackError(error);
         if (currentVideo != null && currentQualityIndex + 1 < currentVideo.qualities.size()) {
             int fallbackIndex = currentQualityIndex + 1;
             YouTubeRepository.QualityOption current = currentVideo.qualities.get(currentQualityIndex);
             YouTubeRepository.QualityOption next = currentVideo.qualities.get(fallbackIndex);
             long pos = Math.max(0L, player.getCurrentPosition());
+            transientRetryCount = 0;
             Toast.makeText(
                     this,
                     getString(R.string.quality_fallback_detail, current.label, reason, next.label),
@@ -740,7 +806,11 @@ public class PlayerActivity extends Activity {
                         dialog.dismiss();
                         if (which != currentQualityIndex) {
                             YouTubeRepository.QualityOption chosen = list.get(which);
-                            prefs.edit().putInt(KEY_PREFERRED_HEIGHT, chosen.height).apply();
+                            prefs.edit().putInt(
+                                    isTvMode ? KEY_TV_PREFERRED_HEIGHT : KEY_PREFERRED_HEIGHT,
+                                    chosen.height
+                            ).apply();
+                            transientRetryCount = 0;
                             long pos = player != null ? Math.max(0L, player.getCurrentPosition()) : 0L;
                             boolean playing = player == null || player.getPlayWhenReady();
                             playQualityAt(which, pos, playing);

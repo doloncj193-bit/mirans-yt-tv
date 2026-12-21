@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "2.7.1",
+  "versionCode": 24,
+  "versionName": "2.7.2",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Added an Exit button at the bottom-left of the TV sidebar with D-pad remote support and exit confirmation dialog. Mobile version remains unchanged."
+  "notes": "Major TV playback stability fixes for Android 4.4+: default 720p H.264/30fps hardware-safe selection, capped adaptive HLS track selector, 16MB memory-safe smooth buffering, PROGRESSIVE_HTTP M4A audio filter, Range fallback protection, transient error auto-retry, BehindLiveWindow recovery, and largeHeap support."
 }

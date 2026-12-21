@@ -66,6 +66,7 @@ public class OkHttpExoDataSource extends BaseDataSource {
     private long totalBytesRead;
     private long chunkRemaining;
     private long totalEntityLength = C.LENGTH_UNSET;
+    private boolean serverHonoredRange = true;
 
     public OkHttpExoDataSource(OkHttpClient client, String webUserAgent) {
         this(client, webUserAgent, false);
@@ -86,6 +87,7 @@ public class OkHttpExoDataSource extends BaseDataSource {
         this.totalBytesRead = 0;
         this.chunkRemaining = 0;
         this.totalEntityLength = C.LENGTH_UNSET;
+        this.serverHonoredRange = true;
 
         transferInitializing(dataSpec);
         if (!openNextChunk()) {
@@ -178,10 +180,15 @@ public class OkHttpExoDataSource extends BaseDataSource {
                 totalEntityLength = body.contentLength();
             }
         }
+        serverHonoredRange = (code == 206);
 
         responseStream = body.byteStream();
         long bodyLen = body.contentLength();
-        chunkRemaining = bodyLen > 0 ? bodyLen : (disableChunking ? Long.MAX_VALUE : chunkLen);
+        if (disableChunking || (!serverHonoredRange && currentOffset == 0)) {
+            chunkRemaining = bodyLen > 0 ? bodyLen : Long.MAX_VALUE;
+        } else {
+            chunkRemaining = bodyLen > 0 ? bodyLen : chunkLen;
+        }
         return true;
     }
 
@@ -232,7 +239,8 @@ public class OkHttpExoDataSource extends BaseDataSource {
             if (read == -1) {
                 chunkRemaining = 0;
                 closeConnectionQuietly();
-                if (!disableChunking && totalEntityLength != C.LENGTH_UNSET && currentOffset < totalEntityLength) {
+                if (!disableChunking && serverHonoredRange
+                        && totalEntityLength != C.LENGTH_UNSET && currentOffset < totalEntityLength) {
                     continue;
                 }
                 return C.RESULT_END_OF_INPUT;
