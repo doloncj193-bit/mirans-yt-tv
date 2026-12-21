@@ -17,6 +17,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -113,6 +115,8 @@ public class PlayerActivity extends Activity {
     private int volumePercent = 100;
     private int lastUnmutedPercent = 100;
     private boolean isZoomed = false;
+    private boolean mobileLandscapeFill = true;
+    private ScaleGestureDetector pinchDetector;
     private boolean isTvMode = false;
     private ExoPlayer player;
     private DefaultTrackSelector trackSelector;
@@ -391,6 +395,45 @@ public class PlayerActivity extends Activity {
                 toggleOverlay();
             }
         });
+
+        if (!isTvMode) {
+            pinchDetector = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override
+                public boolean onScale(ScaleGestureDetector detector) {
+                    boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+                    if (!isLandscape) {
+                        return false;
+                    }
+                    float factor = detector.getScaleFactor();
+                    if (factor > 1.08f && !mobileLandscapeFill) {
+                        mobileLandscapeFill = true;
+                        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+                        showHud("Zoomed to fill");
+                        return true;
+                    }
+                    if (factor < 0.92f && mobileLandscapeFill) {
+                        mobileLandscapeFill = false;
+                        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                        showHud("Original");
+                        return true;
+                    }
+                    return false;
+                }
+            });
+            playerView.setOnTouchListener(new View.OnTouchListener() {
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    if (event.getPointerCount() >= 2 && pinchDetector != null) {
+                        pinchDetector.onTouchEvent(event);
+                        return true;
+                    }
+                    if (pinchDetector != null) {
+                        pinchDetector.onTouchEvent(event);
+                    }
+                    return false;
+                }
+            });
+        }
 
         btnPlayPause.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1045,6 +1088,12 @@ public class PlayerActivity extends Activity {
         if (mobileWatchFeed != null) {
             mobileWatchFeed.setVisibility(isLandscape ? View.GONE : View.VISIBLE);
         }
+        // Fill edge-to-edge in landscape (including notch/cutout sides) just like YouTube Mobile.
+        if (playerView != null) {
+            playerView.setResizeMode(isLandscape && mobileLandscapeFill
+                    ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        }
         // In portrait, title & channel live right below the video so keep top overlay clean.
         txtTitle.setVisibility(isLandscape ? View.VISIBLE : View.INVISIBLE);
         txtSubtitle.setVisibility(isLandscape ? View.VISIBLE : View.GONE);
@@ -1059,13 +1108,13 @@ public class PlayerActivity extends Activity {
         setSquareSize(btnForward, skipSize);
 
         if (mobileTopBar != null) {
-            int padH = Math.round(12 * density);
+            int padH = Math.round((isLandscape ? 24 : 12) * density);
             int padTop = Math.round((isLandscape ? 8 : 6) * density);
             int padBottom = Math.round((isLandscape ? 8 : 8) * density);
             mobileTopBar.setPadding(padH, padTop, padH, padBottom);
         }
         if (mobileBottomBar != null) {
-            int padH = Math.round(14 * density);
+            int padH = Math.round((isLandscape ? 24 : 14) * density);
             int padTop = Math.round((isLandscape ? 8 : 6) * density);
             int padBottom = Math.round((isLandscape ? 6 : 4) * density);
             mobileBottomBar.setPadding(padH, padTop, padH, padBottom);
@@ -1312,7 +1361,15 @@ public class PlayerActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void setImmersiveUi() {
-        if (!isTvMode && getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) {
+        boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = (isTvMode || isLandscape)
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+            getWindow().setAttributes(lp);
+        }
+        if (!isTvMode && !isLandscape) {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             return;
         }
