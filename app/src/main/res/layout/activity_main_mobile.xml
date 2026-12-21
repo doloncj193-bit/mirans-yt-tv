@@ -254,32 +254,6 @@
             </LinearLayout>
 
             <LinearLayout
-                android:id="@+id/mobile_tab_categories"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <com.noredirect.yttv.NavIconView
-                    android:id="@+id/icon_categories"
-                    android:layout_width="24dp"
-                    android:layout_height="24dp" />
-
-                <TextView
-                    android:id="@+id/label_categories"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:singleLine="true"
-                    android:text="@string/nav_categories_label"
-                    android:textColor="#F0F0F0"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
                 android:id="@+id/mobile_tab_library"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"

@@ -52,9 +52,8 @@ public class MainActivity extends Activity {
     private static final int SIDEBAR_EXPANDED_DP = 186;
     private static final int MOBILE_TAB_HOME = 0;
     private static final int MOBILE_TAB_SHORTS = 1;
-    private static final int MOBILE_TAB_CATEGORIES = 2;
-    private static final int MOBILE_TAB_LIBRARY = 3;
-    private static final int MOBILE_TAB_PROFILE = 4;
+    private static final int MOBILE_TAB_LIBRARY = 2;
+    private static final int MOBILE_TAB_PROFILE = 3;
 
     private boolean isTvMode = true;
 
@@ -236,21 +235,18 @@ public class MainActivity extends Activity {
     private void setupMobileBottomNav() {
         NavIconView iconHome = findViewById(R.id.icon_home);
         NavIconView iconShorts = findViewById(R.id.icon_shorts);
-        NavIconView iconCategories = findViewById(R.id.icon_categories);
         NavIconView iconLibrary = findViewById(R.id.icon_library);
         NavIconView iconProfile = findViewById(R.id.icon_profile);
 
         iconHome.setIconType(NavIconView.ICON_HOME);
         iconShorts.setIconType(NavIconView.ICON_SHORTS);
-        iconCategories.setIconType(NavIconView.ICON_CATEGORIES);
         iconLibrary.setIconType(NavIconView.ICON_LIBRARY);
         iconProfile.setIconType(NavIconView.ICON_PROFILE);
 
-        mobileNavIcons = new NavIconView[]{iconHome, iconShorts, iconCategories, iconLibrary, iconProfile};
+        mobileNavIcons = new NavIconView[]{iconHome, iconShorts, iconLibrary, iconProfile};
         mobileNavLabels = new TextView[]{
                 findViewById(R.id.label_home),
                 findViewById(R.id.label_shorts),
-                findViewById(R.id.label_categories),
                 findViewById(R.id.label_library),
                 findViewById(R.id.label_profile)
         };
@@ -288,12 +284,6 @@ public class MainActivity extends Activity {
                 loadVideos("bangla shorts", getString(R.string.section_shorts), true);
             }
         });
-        findViewById(R.id.mobile_tab_categories).setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showMobileCategoriesDialog();
-            }
-        });
         findViewById(R.id.mobile_tab_library).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -319,7 +309,7 @@ public class MainActivity extends Activity {
         float density = getResources().getDisplayMetrics().density;
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
         int horizontalMargin = Math.round(14f * density);
-        int maxPillWidth = Math.round(460f * density);
+        int maxPillWidth = Math.round(420f * density);
         int desired = Math.min(screenWidth - (horizontalMargin * 2), maxPillWidth);
         ViewGroup.LayoutParams lp = mobileBottomNav.getLayoutParams();
         if (lp != null && lp.width != desired) {
@@ -358,44 +348,6 @@ public class MainActivity extends Activity {
         sectionTitle.setVisibility(View.GONE);
         hideSubTabs();
         loadVideos(null, getString(R.string.section_home));
-    }
-
-    private void showMobileCategoriesDialog() {
-        final String[] names = new String[]{
-                "🎬   Movies",
-                "🎭   Drama",
-                "🎵   Songs",
-                "📺   Cartoons",
-                "⚽   Sports",
-                "📰   News"
-        };
-        final String[] titles = new String[]{"Movies", "Drama", "Songs", "Cartoons", "Sports", "News"};
-        final SubTab[][] tabSets = new SubTab[][]{
-                moviesSubTabs(),
-                dramaSubTabs(),
-                songsSubTabs(),
-                cartoonsSubTabs(),
-                sportsSubTabs(),
-                newsSubTabs()
-        };
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(R.string.choose_category)
-                .setItems(names, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        setActiveMobileTab(MOBILE_TAB_CATEGORIES);
-                        hideSuggestions();
-                        hideKeyboard();
-                        sectionTitle.setVisibility(View.VISIBLE);
-                        SubTab[] tabs = tabSets[which];
-                        showSubTabs(View.NO_ID, tabs, true);
-                        loadVideos(tabs[0].query, titles[which]);
-                    }
-                })
-                .create();
-        dialog.show();
-        styleGlassDialogWindow(dialog);
     }
 
     private void showMobileProfileDialog() {
