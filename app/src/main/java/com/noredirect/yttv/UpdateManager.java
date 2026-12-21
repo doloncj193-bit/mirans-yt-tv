@@ -38,6 +38,11 @@ public final class UpdateManager {
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final long AUTO_CHECK_COOLDOWN_MS = 10 * 60 * 1000L;
+
+    private static long lastAutoCheckAtMs = 0L;
+    private static boolean isPopupShowing = false;
+    private static boolean dismissedInSession = false;
 
     private UpdateManager() {}
 
@@ -46,9 +51,14 @@ public final class UpdateManager {
     }
 
     public static void checkSilentlyOnStartup(Activity activity) {
-        if (!isConfigured()) {
+        if (!isConfigured() || dismissedInSession || isPopupShowing) {
             return;
         }
+        long now = System.currentTimeMillis();
+        if (now - lastAutoCheckAtMs < AUTO_CHECK_COOLDOWN_MS) {
+            return;
+        }
+        lastAutoCheckAtMs = now;
         checkForUpdate(activity, true);
     }
 
@@ -80,7 +90,10 @@ public final class UpdateManager {
             @Override
             public void run() {
                 try {
-                    Request req = new Request.Builder().url(VERSION_JSON_URL).build();
+                    Request req = new Request.Builder()
+                            .url(VERSION_JSON_URL)
+                            .header("Cache-Control", "no-cache")
+                            .build();
                     try (Response res = YtApp.getSharedHttpClient().newCall(req).execute()) {
                         ResponseBody body = res.body();
                         if (!res.isSuccessful() || body == null) {
@@ -126,6 +139,9 @@ public final class UpdateManager {
                                 }
                             }
                         });
+                    } else {
+                        // Allow retry on next resume if startup check failed due to transient network delay.
+                        lastAutoCheckAtMs = 0L;
                     }
                 }
             }
@@ -149,6 +165,10 @@ public final class UpdateManager {
                                             String versionName,
                                             String notes,
                                             final String apkUrl) {
+        if (isPopupShowing) {
+            return;
+        }
+        isPopupShowing = true;
         String message = notes != null && !notes.isEmpty()
                 ? activity.getString(R.string.update_available_notes, BuildConfig.VERSION_NAME, versionName, notes)
                 : activity.getString(R.string.update_available_msg, BuildConfig.VERSION_NAME, versionName);
@@ -159,10 +179,24 @@ public final class UpdateManager {
                 .setPositiveButton(R.string.btn_update_now, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
+                        isPopupShowing = false;
                         downloadAndInstall(activity, apkUrl);
                     }
                 })
-                .setNegativeButton(R.string.btn_later, null)
+                .setNegativeButton(R.string.btn_later, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        isPopupShowing = false;
+                        dismissedInSession = true;
+                    }
+                })
+                .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override
+                    public void onCancel(DialogInterface dialog) {
+                        isPopupShowing = false;
+                        dismissedInSession = true;
+                    }
+                })
                 .show();
     }
 

@@ -133,6 +133,11 @@ public class MainActivity extends Activity {
         setupGridScrollAndClicks();
 
         selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
         UpdateManager.checkSilentlyOnStartup(this);
     }
 
