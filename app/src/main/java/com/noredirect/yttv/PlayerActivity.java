@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -66,11 +67,12 @@ public class PlayerActivity extends Activity {
     private PlayerView playerView;
     private ProgressBar bufferingBar;
     private TextView seekHud;
-    private LinearLayout controlsOverlay;
+    private View controlsOverlay;
     private TextView txtTitle;
     private TextView txtSubtitle;
     private TextView txtTime;
     private SeekBar seekBar;
+    private Button btnMobileBack;
     private Button btnFullscreen;
     private Button btnPlayPause;
     private Button btnRewind;
@@ -89,6 +91,7 @@ public class PlayerActivity extends Activity {
     private int volumePercent = 100;
     private int lastUnmutedPercent = 100;
     private boolean isZoomed = false;
+    private boolean isTvMode = false;
     private ExoPlayer player;
     private ProgressiveMediaSource.Factory mediaSourceFactory;
     private SharedPreferences prefs;
@@ -131,7 +134,8 @@ public class PlayerActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(R.layout.activity_player);
+        isTvMode = detectTvDevice();
+        setContentView(isTvMode ? R.layout.activity_player : R.layout.activity_player_mobile);
         setImmersiveUi();
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
@@ -172,6 +176,7 @@ public class PlayerActivity extends Activity {
         txtSubtitle = findViewById(R.id.player_subtitle);
         txtTime = findViewById(R.id.player_time);
         seekBar = findViewById(R.id.player_seekbar);
+        btnMobileBack = findViewById(R.id.btn_mobile_back);
         btnFullscreen = findViewById(R.id.btn_fullscreen);
         btnPlayPause = findViewById(R.id.btn_play_pause);
         btnRewind = findViewById(R.id.btn_rewind);
@@ -298,9 +303,27 @@ public class PlayerActivity extends Activity {
         btnRelated.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showRelatedDialog();
+                if (!isTvMode) {
+                    toggleMobileRelatedStrip();
+                } else {
+                    showRelatedDialog();
+                }
             }
         });
+
+        if (btnMobileBack != null) {
+            btnMobileBack.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+                    if (isLandscape) {
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                    } else {
+                        finish();
+                    }
+                }
+            });
+        }
 
         btnFullscreen.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -445,8 +468,25 @@ public class PlayerActivity extends Activity {
             btnNext.setNextFocusDownId(firstRelatedCardId);
             btnRelated.setNextFocusDownId(firstRelatedCardId);
         }
-        relatedStripLabel.setVisibility(View.VISIBLE);
-        relatedScroll.setVisibility(View.VISIBLE);
+        int stripVis = isTvMode ? View.VISIBLE : View.GONE;
+        relatedStripLabel.setVisibility(stripVis);
+        relatedScroll.setVisibility(stripVis);
+    }
+
+    private void toggleMobileRelatedStrip() {
+        if (relatedContainer.getChildCount() == 0) {
+            Toast.makeText(this, R.string.no_related, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean show = relatedScroll.getVisibility() != View.VISIBLE;
+        int vis = show ? View.VISIBLE : View.GONE;
+        relatedStripLabel.setVisibility(vis);
+        relatedScroll.setVisibility(vis);
+        if (show) {
+            handler.removeCallbacks(hideOverlayRunnable);
+        } else {
+            scheduleAutoHide();
+        }
     }
 
     private int pickBestQualityIndex(List<YouTubeRepository.QualityOption> qualities, int preferredHeight) {
@@ -666,9 +706,15 @@ public class PlayerActivity extends Activity {
     }
 
     private boolean isTvDevice() {
+        return isTvMode;
+    }
+
+    private boolean detectTvDevice() {
         UiModeManager uiModeManager = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
-        return uiModeManager != null
+        boolean tvUiMode = uiModeManager != null
                 && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+        boolean hasTouch = getPackageManager().hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
+        return tvUiMode || !hasTouch;
     }
 
     @Override
@@ -723,7 +769,11 @@ public class PlayerActivity extends Activity {
         if (player != null) {
             player.setVolume(volumePercent / 100f);
         }
-        btnVolMute.setText(volumePercent == 0 ? R.string.btn_unmute : R.string.btn_mute);
+        if (isTvMode) {
+            btnVolMute.setText(volumePercent == 0 ? R.string.btn_unmute : R.string.btn_mute);
+        } else {
+            btnVolMute.setText(volumePercent == 0 ? "🔇" : "🔊");
+        }
         if (showHudIndicator) {
             String hud = volumePercent == 0
                     ? getString(R.string.hud_vol_muted)
@@ -733,10 +783,11 @@ public class PlayerActivity extends Activity {
     }
 
     private void updatePlayPauseLabel() {
-        if (player != null && player.isPlaying()) {
-            btnPlayPause.setText(R.string.btn_pause);
+        boolean playing = player != null && player.isPlaying();
+        if (isTvMode) {
+            btnPlayPause.setText(playing ? R.string.btn_pause : R.string.btn_play);
         } else {
-            btnPlayPause.setText(R.string.btn_play);
+            btnPlayPause.setText(playing ? "❚❚" : "▶");
         }
     }
 

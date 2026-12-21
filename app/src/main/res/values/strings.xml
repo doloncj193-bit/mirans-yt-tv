@@ -29,6 +29,7 @@
     <string name="hud_vol_muted">Muted</string>
     <string name="btn_next">Next ⏭</string>
     <string name="btn_related">More</string>
+    <string name="btn_more_videos">More videos</string>
     <string name="btn_fullscreen">⛶</string>
     <string name="btn_exit_fullscreen">❐</string>
     <string name="up_next_label">Up Next</string>

@@ -1,6 +1,6 @@
 {
-  "versionCode": 3,
-  "versionName": "2.1.0",
+  "versionCode": 4,
+  "versionName": "2.2.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Added mobile fullscreen button, 5% volume steps, search clear button, and live auto-update."
+  "notes": "YouTube-style mobile player interface with center controls, sound/fullscreen icons, and More videos strip (TV layout unchanged)."
 }
