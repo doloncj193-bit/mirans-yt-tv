@@ -281,14 +281,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.mobile_tab_shorts).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                setActiveMobileTab(MOBILE_TAB_SHORTS);
-                setActiveMobileCategoryChip(null);
-                setMobileCategoriesVisible(false);
-                hideSuggestions();
-                hideKeyboard();
-                sectionTitle.setVisibility(View.VISIBLE);
-                showSubTabs(View.NO_ID, shortsSubTabs(), true, true);
-                loadVideos("bangla shorts", getString(R.string.section_shorts), true);
+                startActivity(new Intent(MainActivity.this, ShortsActivity.class));
             }
         });
         findViewById(R.id.mobile_tab_library).setOnClickListener(new View.OnClickListener() {

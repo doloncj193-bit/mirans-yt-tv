@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "2.3.4",
+  "versionCode": 15,
+  "versionName": "2.4.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Added horizontal scrollable category pills right below the mobile Search bar (Movies, Drama, Songs, Sports, News, Islamic, Cartoon, Gaming) with sub-category tabs. TV version remains unchanged."
+  "notes": "Full-screen YouTube-style Shorts player: tapping Shorts now opens a vertical Short directly with smooth swipe up/down scrolling, pre-loading, auto-loop, quality picker, mute toggle, and category switcher."
 }
