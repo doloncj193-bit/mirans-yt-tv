@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "2.9.0",
+  "versionCode": 30,
+  "versionName": "2.9.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Renamed app to MiMo Tube across launcher, splash screen, TV sidebar, Profile dialog, and update prompts. In-app updates work seamlessly without uninstalling."
+  "notes": "Renamed installed app and all in-app branding to ZuZu Tube (set on both application and launcher activity labels)."
 }

@@ -39,6 +39,7 @@
             android:name=".SplashActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
             android:exported="true"
+            android:label="@string/app_name"
             android:noHistory="true">
 
             <!-- Standard launcher (phones, tablets, AOSP TV boxes) -->
