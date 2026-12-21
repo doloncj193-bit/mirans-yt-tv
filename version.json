@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "3.1.1",
+  "versionCode": 34,
+  "versionName": "3.2.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Updated splash screen to match your design: edge-to-edge dark plum-to-slate atmospheric gradient with warm ambient glow, centered ZuZu Tube logo, and bottom Developed By Minhaj (with Minhaj in red)."
+  "notes": "Added YouTube/MX-style fullscreen gestures on mobile: left-side vertical swipe for Brightness, right-side vertical swipe for Volume, left/right double-tap for -10s/+10s skip, and bottom horizontal swipe left-right/right-left to seek forward/back."
 }
