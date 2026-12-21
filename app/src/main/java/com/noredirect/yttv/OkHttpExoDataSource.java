@@ -32,20 +32,27 @@ public class OkHttpExoDataSource extends BaseDataSource {
     public static class Factory implements DataSource.Factory {
         private final OkHttpClient client;
         private final String webUserAgent;
+        private final boolean disableChunking;
 
         public Factory(OkHttpClient client, String webUserAgent) {
+            this(client, webUserAgent, false);
+        }
+
+        public Factory(OkHttpClient client, String webUserAgent, boolean disableChunking) {
             this.client = client;
             this.webUserAgent = webUserAgent;
+            this.disableChunking = disableChunking;
         }
 
         @Override
         public DataSource createDataSource() {
-            return new OkHttpExoDataSource(client, webUserAgent);
+            return new OkHttpExoDataSource(client, webUserAgent, disableChunking);
         }
     }
 
     private final OkHttpClient client;
     private final String webUserAgent;
+    private final boolean disableChunking;
 
     @Nullable
     private DataSpec dataSpec;
@@ -61,9 +68,14 @@ public class OkHttpExoDataSource extends BaseDataSource {
     private long totalEntityLength = C.LENGTH_UNSET;
 
     public OkHttpExoDataSource(OkHttpClient client, String webUserAgent) {
+        this(client, webUserAgent, false);
+    }
+
+    public OkHttpExoDataSource(OkHttpClient client, String webUserAgent, boolean disableChunking) {
         super(true);
         this.client = client;
         this.webUserAgent = webUserAgent;
+        this.disableChunking = disableChunking;
     }
 
     @Override
@@ -121,8 +133,17 @@ public class OkHttpExoDataSource extends BaseDataSource {
         String url = dataSpec.uri.toString();
         Request.Builder builder = new Request.Builder()
                 .url(url)
-                .header("User-Agent", resolveUserAgentForUrl(url, webUserAgent))
-                .header("Range", "bytes=" + currentOffset + "-" + rangeEnd);
+                .header("User-Agent", resolveUserAgentForUrl(url, webUserAgent));
+        if (disableChunking) {
+            if (currentOffset > 0 || requestedLength != C.LENGTH_UNSET) {
+                String range = requestedLength != C.LENGTH_UNSET
+                        ? "bytes=" + currentOffset + "-" + (currentOffset + requestedLength - 1)
+                        : "bytes=" + currentOffset + "-";
+                builder.header("Range", range);
+            }
+        } else {
+            builder.header("Range", "bytes=" + currentOffset + "-" + rangeEnd);
+        }
 
         response = client.newCall(builder.build()).execute();
         int code = response.code();
@@ -160,7 +181,7 @@ public class OkHttpExoDataSource extends BaseDataSource {
 
         responseStream = body.byteStream();
         long bodyLen = body.contentLength();
-        chunkRemaining = bodyLen > 0 ? bodyLen : chunkLen;
+        chunkRemaining = bodyLen > 0 ? bodyLen : (disableChunking ? Long.MAX_VALUE : chunkLen);
         return true;
     }
 
@@ -211,7 +232,7 @@ public class OkHttpExoDataSource extends BaseDataSource {
             if (read == -1) {
                 chunkRemaining = 0;
                 closeConnectionQuietly();
-                if (totalEntityLength != C.LENGTH_UNSET && currentOffset < totalEntityLength) {
+                if (!disableChunking && totalEntityLength != C.LENGTH_UNSET && currentOffset < totalEntityLength) {
                     continue;
                 }
                 return C.RESULT_END_OF_INPUT;

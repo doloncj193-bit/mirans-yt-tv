@@ -13,6 +13,7 @@ import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 import org.schabi.newpipe.extractor.suggestion.SuggestionExtractor;
 
@@ -83,9 +84,15 @@ public final class YouTubeRepository {
         public final boolean isVideoOnly;
         public final int codecRank;
         public final String codecName;
+        public final boolean isHls;
 
         public QualityOption(String label, int height, String videoUrl, String audioUrl,
                              boolean isVideoOnly, int codecRank, String codecName) {
+            this(label, height, videoUrl, audioUrl, isVideoOnly, codecRank, codecName, false);
+        }
+
+        public QualityOption(String label, int height, String videoUrl, String audioUrl,
+                             boolean isVideoOnly, int codecRank, String codecName, boolean isHls) {
             this.label = label;
             this.height = height;
             this.videoUrl = videoUrl;
@@ -93,6 +100,7 @@ public final class YouTubeRepository {
             this.isVideoOnly = isVideoOnly;
             this.codecRank = codecRank;
             this.codecName = codecName;
+            this.isHls = isHls;
         }
     }
 
@@ -155,7 +163,11 @@ public final class YouTubeRepository {
                     this.extractor = ServiceList.YouTube.getSearchExtractor(this.homeSeeds.get(0));
                     this.seedIndex = 1;
                 } else {
-                    this.extractor = ServiceList.YouTube.getKioskList().getDefaultKioskExtractor();
+                    try {
+                        this.extractor = ServiceList.YouTube.getKioskList().getExtractorById("Trending", null);
+                    } catch (Exception ignored) {
+                        this.extractor = ServiceList.YouTube.getSearchExtractor("bangla trending videos today");
+                    }
                 }
             } else {
                 this.isHomeFeed = false;
@@ -561,6 +573,22 @@ public final class YouTubeRepository {
                 return Integer.compare(b.height, a.height);
             }
         });
+
+        String hlsUrl = info.getHlsUrl();
+        boolean isLive = info.getStreamType() == StreamType.LIVE_STREAM
+                || info.getStreamType() == StreamType.AUDIO_LIVE_STREAM;
+        if (hlsUrl != null && !hlsUrl.isEmpty() && (isLive || options.isEmpty())) {
+            options.add(0, new QualityOption(
+                    isLive ? "LIVE" : "Auto",
+                    720,
+                    hlsUrl,
+                    null,
+                    false,
+                    100,
+                    "hls",
+                    true
+            ));
+        }
 
         List<VideoItem> related = toVideoItems(info.getRelatedItems());
         return new PlayableVideo(info.getName(), info.getUploaderName(), options, related);

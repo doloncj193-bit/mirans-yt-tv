@@ -40,6 +40,7 @@ import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.source.MediaSource;
 import com.google.android.exoplayer2.source.MergingMediaSource;
 import com.google.android.exoplayer2.source.ProgressiveMediaSource;
+import com.google.android.exoplayer2.source.hls.HlsMediaSource;
 import com.google.android.exoplayer2.ui.AspectRatioFrameLayout;
 import com.google.android.exoplayer2.ui.PlayerView;
 import com.google.android.exoplayer2.upstream.HttpDataSource;
@@ -107,6 +108,7 @@ public class PlayerActivity extends Activity {
     private boolean isTvMode = false;
     private ExoPlayer player;
     private ProgressiveMediaSource.Factory mediaSourceFactory;
+    private HlsMediaSource.Factory hlsMediaSourceFactory;
     private SharedPreferences prefs;
 
     private YouTubeRepository.PlayableVideo currentVideo;
@@ -238,6 +240,12 @@ public class PlayerActivity extends Activity {
                 STREAM_USER_AGENT
         );
         mediaSourceFactory = new ProgressiveMediaSource.Factory(okHttpFactory);
+        OkHttpExoDataSource.Factory hlsOkHttpFactory = new OkHttpExoDataSource.Factory(
+                YtApp.getSharedHttpClient(),
+                STREAM_USER_AGENT,
+                true
+        );
+        hlsMediaSourceFactory = new HlsMediaSource.Factory(hlsOkHttpFactory);
 
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setEnableDecoderFallback(true);
@@ -459,12 +467,6 @@ public class PlayerActivity extends Activity {
     }
 
     private void onStreamsLoaded(YouTubeRepository.PlayableVideo video) {
-        if (video.qualities == null || video.qualities.isEmpty()) {
-            bufferingBar.setVisibility(View.GONE);
-            Toast.makeText(this, R.string.no_playable_streams, Toast.LENGTH_LONG).show();
-            return;
-        }
-
         currentVideo = video;
         txtTitle.setText(video.title != null ? video.title : "");
         txtSubtitle.setText(video.uploader != null ? video.uploader : "");
@@ -475,6 +477,12 @@ public class PlayerActivity extends Activity {
             watchChannel.setText(video.uploader != null ? video.uploader : "");
         }
         populateRelatedStrip(video.relatedVideos);
+
+        if (video.qualities == null || video.qualities.isEmpty()) {
+            bufferingBar.setVisibility(View.GONE);
+            Toast.makeText(this, R.string.no_playable_streams, Toast.LENGTH_LONG).show();
+            return;
+        }
 
         int preferredHeight = prefs.getInt(KEY_PREFERRED_HEIGHT, DEFAULT_PREFERRED_HEIGHT);
         currentQualityIndex = pickBestQualityIndex(video.qualities, preferredHeight);
@@ -578,12 +586,16 @@ public class PlayerActivity extends Activity {
         btnQuality.setText(getString(R.string.quality_label, option.label));
 
         MediaSource source;
-        MediaSource videoSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(option.videoUrl));
-        if (option.isVideoOnly && option.audioUrl != null) {
-            MediaSource audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(option.audioUrl));
-            source = new MergingMediaSource(videoSource, audioSource);
+        if (option.isHls) {
+            source = hlsMediaSourceFactory.createMediaSource(MediaItem.fromUri(option.videoUrl));
         } else {
-            source = videoSource;
+            MediaSource videoSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(option.videoUrl));
+            if (option.isVideoOnly && option.audioUrl != null) {
+                MediaSource audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(option.audioUrl));
+                source = new MergingMediaSource(videoSource, audioSource);
+            } else {
+                source = videoSource;
+            }
         }
 
         player.setMediaSource(source);

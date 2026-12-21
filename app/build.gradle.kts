@@ -10,8 +10,8 @@ android {
         applicationId = "com.noredirect.yttv"
         minSdk = 19
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.5.0"
+        versionCode = 19
+        versionName = "2.5.1"
         multiDexEnabled = true
     }
 
@@ -67,7 +67,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:3.12.13")
     implementation("org.conscrypt:conscrypt-android:2.5.2")
 
-    // ExoPlayer 2.18.x supports minSdk 16 (API 19 compatible) + MergingMediaSource for 1080p
+    // ExoPlayer 2.18.x supports minSdk 16 (API 19 compatible) + MergingMediaSource for 1080p + HLS for Live streams
     implementation("com.google.android.exoplayer:exoplayer-core:2.18.7")
+    implementation("com.google.android.exoplayer:exoplayer-hls:2.18.7")
     implementation("com.google.android.exoplayer:exoplayer-ui:2.18.7")
 }

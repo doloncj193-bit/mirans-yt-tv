@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "2.5.0",
+  "versionCode": 19,
+  "versionName": "2.5.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "YouTube-style mobile watch screen: pinned 16:9 video player on top (keeping all current player controls) with a full-width vertical Up Next related video feed below. Rotating to landscape expands cleanly to fullscreen; TV player remains unchanged."
+  "notes": "Fixed 'No playable video streams found' on Live streams by adding HLS (m3u8) live playback support, switched default Home feed from Live kiosk to Trending, and ensured Up Next always populates."
 }
