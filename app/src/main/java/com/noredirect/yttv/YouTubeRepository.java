@@ -1,5 +1,7 @@
 package com.noredirect.yttv;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.ListExtractor;
@@ -18,19 +20,30 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
 /**
  * Fetches YouTube trending/search feeds with multi-page pagination,
+ * real Shorts via Innertube search (shortsLockupViewModel),
  * live autocomplete suggestions, and 1080p stream extraction.
  */
 public final class YouTubeRepository {
 
     private static final int INITIAL_TARGET_VIDEOS = 36;
     private static final int MAX_INITIAL_PAGES = 3;
+    private static final String INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
+    private static final String WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+    private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
 
     private YouTubeRepository() {}
 
@@ -41,15 +54,24 @@ public final class YouTubeRepository {
         public final String thumbnailUrl;
         public final long durationSeconds;
         public final long viewCount;
+        public final boolean isShort;
+        public final String metaOverride;
 
         public VideoItem(String title, String uploader, String url, String thumbnailUrl,
                          long durationSeconds, long viewCount) {
+            this(title, uploader, url, thumbnailUrl, durationSeconds, viewCount, false, null);
+        }
+
+        public VideoItem(String title, String uploader, String url, String thumbnailUrl,
+                         long durationSeconds, long viewCount, boolean isShort, String metaOverride) {
             this.title = title;
             this.uploader = uploader;
             this.url = url;
             this.thumbnailUrl = thumbnailUrl;
             this.durationSeconds = durationSeconds;
             this.viewCount = viewCount;
+            this.isShort = isShort;
+            this.metaOverride = metaOverride;
         }
     }
 
@@ -95,6 +117,9 @@ public final class YouTubeRepository {
      */
     public static class FeedSession {
         private final boolean isHomeFeed;
+        private final boolean isShortsFeed;
+        private final String shortsQuery;
+        private String shortsContinuation;
         private final List<String> homeSeeds;
         private int seedIndex = 0;
         private ListExtractor<?> extractor;
@@ -103,15 +128,28 @@ public final class YouTubeRepository {
         private final Set<String> seenUrls = new HashSet<>();
 
         public FeedSession(String searchQuery) throws Exception {
-            this(searchQuery, null, null);
+            this(searchQuery, null, null, false);
         }
 
         public FeedSession(String searchQuery, List<String> homeSeeds, Set<String> skipWatchedUrls) throws Exception {
+            this(searchQuery, homeSeeds, skipWatchedUrls, false);
+        }
+
+        public FeedSession(String searchQuery, List<String> homeSeeds, Set<String> skipWatchedUrls, boolean isShortsFeed) throws Exception {
+            this.isShortsFeed = isShortsFeed;
             if (skipWatchedUrls != null) {
                 this.seenUrls.addAll(skipWatchedUrls);
             }
-            if (searchQuery == null || searchQuery.trim().isEmpty()) {
+            if (isShortsFeed) {
+                this.isHomeFeed = false;
+                this.homeSeeds = Collections.emptyList();
+                this.shortsQuery = (searchQuery == null || searchQuery.trim().isEmpty())
+                        ? "bangla shorts"
+                        : searchQuery.trim();
+                this.extractor = null;
+            } else if (searchQuery == null || searchQuery.trim().isEmpty()) {
                 this.isHomeFeed = true;
+                this.shortsQuery = null;
                 this.homeSeeds = homeSeeds != null ? new ArrayList<>(homeSeeds) : new ArrayList<String>();
                 if (!this.homeSeeds.isEmpty()) {
                     this.extractor = ServiceList.YouTube.getSearchExtractor(this.homeSeeds.get(0));
@@ -121,12 +159,24 @@ public final class YouTubeRepository {
                 }
             } else {
                 this.isHomeFeed = false;
+                this.shortsQuery = null;
                 this.homeSeeds = Collections.emptyList();
                 this.extractor = ServiceList.YouTube.getSearchExtractor(searchQuery.trim());
             }
         }
 
         public List<VideoItem> loadInitialBatch() throws Exception {
+            if (isShortsFeed) {
+                ShortsPage first = fetchShortsPage(shortsQuery, null, seenUrls);
+                shortsContinuation = first.continuation;
+                List<VideoItem> items = new ArrayList<>(first.items);
+                if (items.isEmpty() && !"shorts".equalsIgnoreCase(shortsQuery)) {
+                    ShortsPage fallback = fetchShortsPage("shorts", null, seenUrls);
+                    shortsContinuation = fallback.continuation;
+                    items.addAll(fallback.items);
+                }
+                return items;
+            }
             extractor.fetchPage();
             ListExtractor.InfoItemsPage<?> page = extractor.getInitialPage();
             List<VideoItem> collected = collectUnique(page.getItems());
@@ -194,10 +244,21 @@ public final class YouTubeRepository {
         }
 
         public boolean hasMore() {
+            if (isShortsFeed) {
+                return shortsContinuation != null && !shortsContinuation.isEmpty();
+            }
             return nextPage != null || (isHomeFeed && !fallbackToTrendingSearch);
         }
 
         public List<VideoItem> loadNextPage() throws Exception {
+            if (isShortsFeed) {
+                if (shortsContinuation == null || shortsContinuation.isEmpty()) {
+                    return Collections.emptyList();
+                }
+                ShortsPage next = fetchShortsPage(shortsQuery, shortsContinuation, seenUrls);
+                shortsContinuation = next.continuation;
+                return next.items;
+            }
             return fetchNextInternal();
         }
 
@@ -242,6 +303,193 @@ public final class YouTubeRepository {
             }
             return result;
         }
+    }
+
+    private static class ShortsPage {
+        final List<VideoItem> items;
+        final String continuation;
+
+        ShortsPage(List<VideoItem> items, String continuation) {
+            this.items = items;
+            this.continuation = continuation;
+        }
+    }
+
+    private static ShortsPage fetchShortsPage(String query, String continuation, Set<String> seenUrls) throws Exception {
+        OkHttpClient client = YtApp.getSharedHttpClient();
+        if (client == null) {
+            throw new IllegalStateException("HTTP client not initialized");
+        }
+
+        JSONObject clientObj = new JSONObject();
+        clientObj.put("clientName", "WEB");
+        clientObj.put("clientVersion", "2.20250101.00.00");
+        clientObj.put("hl", "en");
+        clientObj.put("gl", "BD");
+
+        JSONObject contextObj = new JSONObject();
+        contextObj.put("client", clientObj);
+
+        JSONObject payload = new JSONObject();
+        payload.put("context", contextObj);
+        if (continuation != null && !continuation.isEmpty()) {
+            payload.put("continuation", continuation);
+        } else {
+            payload.put("query", query);
+        }
+
+        Request req = new Request.Builder()
+                .url(INNERTUBE_SEARCH_URL)
+                .header("User-Agent", WEB_USER_AGENT)
+                .header("Content-Type", "application/json")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .post(RequestBody.create(JSON_MEDIA_TYPE, payload.toString()))
+                .build();
+
+        String body;
+        try (Response resp = client.newCall(req).execute()) {
+            if (!resp.isSuccessful()) {
+                throw new IllegalStateException("Shorts request failed (HTTP " + resp.code() + ")");
+            }
+            body = resp.body() != null ? resp.body().string() : "";
+        }
+
+        List<VideoItem> items = new ArrayList<>();
+        String[] nextToken = new String[1];
+        collectShortsLockups(new JSONObject(body), items, seenUrls, nextToken);
+        return new ShortsPage(items, nextToken[0]);
+    }
+
+    private static void collectShortsLockups(Object node, List<VideoItem> out,
+                                             Set<String> seenUrls, String[] outContinuation) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            JSONObject lockup = obj.optJSONObject("shortsLockupViewModel");
+            if (lockup != null) {
+                VideoItem item = parseShortsLockup(lockup, seenUrls);
+                if (item != null) {
+                    out.add(item);
+                }
+                return;
+            }
+            JSONObject contItem = obj.optJSONObject("continuationItemRenderer");
+            if (contItem != null) {
+                JSONObject endpoint = contItem.optJSONObject("continuationEndpoint");
+                JSONObject cmd = endpoint != null ? endpoint.optJSONObject("continuationCommand") : null;
+                if (cmd != null && "CONTINUATION_REQUEST_TYPE_SEARCH".equals(cmd.optString("request"))) {
+                    String token = cmd.optString("token", "");
+                    if (!token.isEmpty()) {
+                        outContinuation[0] = token;
+                    }
+                }
+                return;
+            }
+            Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                Object child = obj.opt(k);
+                if (child instanceof JSONObject || child instanceof JSONArray) {
+                    collectShortsLockups(child, out, seenUrls, outContinuation);
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.length(); i++) {
+                Object child = arr.opt(i);
+                if (child instanceof JSONObject || child instanceof JSONArray) {
+                    collectShortsLockups(child, out, seenUrls, outContinuation);
+                }
+            }
+        }
+    }
+
+    private static VideoItem parseShortsLockup(JSONObject lockup, Set<String> seenUrls) {
+        String videoId = "";
+        String thumbUrl = null;
+
+        JSONObject onTap = lockup.optJSONObject("onTap");
+        JSONObject innertube = onTap != null ? onTap.optJSONObject("innertubeCommand") : null;
+        if (innertube != null) {
+            JSONObject reel = innertube.optJSONObject("reelWatchEndpoint");
+            if (reel != null) {
+                videoId = reel.optString("videoId", "");
+                JSONObject reelThumb = reel.optJSONObject("thumbnail");
+                JSONArray thumbs = reelThumb != null ? reelThumb.optJSONArray("thumbnails") : null;
+                if (thumbs != null && thumbs.length() > 0) {
+                    thumbUrl = thumbs.optJSONObject(0) != null ? thumbs.optJSONObject(0).optString("url", null) : null;
+                }
+            }
+            if (videoId.isEmpty()) {
+                JSONObject meta = innertube.optJSONObject("commandMetadata");
+                JSONObject web = meta != null ? meta.optJSONObject("webCommandMetadata") : null;
+                String shortPath = web != null ? web.optString("url", "") : "";
+                if (shortPath.startsWith("/shorts/")) {
+                    videoId = shortPath.substring("/shorts/".length());
+                    int qIdx = videoId.indexOf('?');
+                    if (qIdx > 0) {
+                        videoId = videoId.substring(0, qIdx);
+                    }
+                }
+            }
+        }
+        if (videoId.isEmpty()) {
+            String entityId = lockup.optString("entityId", "");
+            if (entityId.startsWith("shorts-shelf-item-")) {
+                videoId = entityId.substring("shorts-shelf-item-".length());
+            }
+        }
+        if (videoId.isEmpty()) {
+            return null;
+        }
+
+        String url = "https://www.youtube.com/watch?v=" + videoId;
+        if (!seenUrls.add(url)) {
+            return null;
+        }
+
+        String title = "";
+        String metaText = "YouTube Shorts";
+        JSONObject overlay = lockup.optJSONObject("overlayMetadata");
+        if (overlay != null) {
+            JSONObject primary = overlay.optJSONObject("primaryText");
+            if (primary != null) {
+                title = primary.optString("content", "").trim();
+            }
+            JSONObject secondRow = overlay.optJSONObject("secondRow");
+            JSONArray parts = secondRow != null ? secondRow.optJSONArray("metadataParts") : null;
+            if (parts != null && parts.length() > 0) {
+                JSONObject p0 = parts.optJSONObject(0);
+                JSONObject t0 = p0 != null ? p0.optJSONObject("text") : null;
+                String parsedMeta = t0 != null ? t0.optString("content", "").trim() : "";
+                if (!parsedMeta.isEmpty()) {
+                    metaText = parsedMeta;
+                }
+            }
+        }
+        if (title.isEmpty()) {
+            String a11y = lockup.optString("accessibilityText", "").trim();
+            if (a11y.endsWith(" - play Short")) {
+                a11y = a11y.substring(0, a11y.length() - " - play Short".length()).trim();
+            }
+            title = a11y.isEmpty() ? "YouTube Short" : a11y;
+        }
+
+        JSONObject tvmOuter = lockup.optJSONObject("thumbnailViewModel");
+        JSONObject tvmInner = tvmOuter != null ? tvmOuter.optJSONObject("thumbnailViewModel") : null;
+        JSONObject img = tvmInner != null ? tvmInner.optJSONObject("image") : null;
+        JSONArray sources = img != null ? img.optJSONArray("sources") : null;
+        if (sources != null && sources.length() > 0) {
+            JSONObject s0 = sources.optJSONObject(0);
+            String candidate = s0 != null ? s0.optString("url", null) : null;
+            if (candidate != null && !candidate.isEmpty()) {
+                thumbUrl = candidate;
+            }
+        }
+        if (thumbUrl == null || thumbUrl.isEmpty()) {
+            thumbUrl = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg";
+        }
+
+        return new VideoItem(title, "YouTube Shorts", url, thumbUrl, 0, -1, true, metaText);
     }
 
     public static List<String> fetchSuggestions(String query) throws Exception {

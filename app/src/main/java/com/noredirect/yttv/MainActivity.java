@@ -284,8 +284,8 @@ public class MainActivity extends Activity {
                 hideSuggestions();
                 hideKeyboard();
                 sectionTitle.setVisibility(View.VISIBLE);
-                showSubTabs(View.NO_ID, shortsSubTabs(), true);
-                loadVideos("youtube shorts trending bangla", getString(R.string.section_shorts));
+                showSubTabs(View.NO_ID, shortsSubTabs(), true, true);
+                loadVideos("bangla shorts", getString(R.string.section_shorts), true);
             }
         });
         findViewById(R.id.mobile_tab_categories).setOnClickListener(new View.OnClickListener() {
@@ -445,11 +445,12 @@ public class MainActivity extends Activity {
 
     private SubTab[] shortsSubTabs() {
         return new SubTab[]{
-                new SubTab("All", "youtube shorts trending bangla"),
-                new SubTab("Comedy", "bangla funny shorts"),
-                new SubTab("Music", "music status shorts"),
-                new SubTab("Cricket", "cricket shorts highlights"),
-                new SubTab("Viral", "viral trending shorts")
+                new SubTab("All", "bangla shorts"),
+                new SubTab("Trending", "shorts"),
+                new SubTab("Comedy", "funny shorts bangla"),
+                new SubTab("Music", "song status shorts"),
+                new SubTab("Cricket", "cricket shorts"),
+                new SubTab("Viral", "viral shorts")
         };
     }
 
@@ -633,6 +634,10 @@ public class MainActivity extends Activity {
     }
 
     private void showSubTabs(int leftFocusNavId, SubTab[] tabs, final boolean isCategoryFeed) {
+        showSubTabs(leftFocusNavId, tabs, isCategoryFeed, false);
+    }
+
+    private void showSubTabs(int leftFocusNavId, SubTab[] tabs, final boolean isCategoryFeed, final boolean isShortsFeed) {
         subtabsContainer.removeAllViews();
         activeSubTabButton = null;
         if (tabs == null || tabs.length == 0) {
@@ -703,7 +708,7 @@ public class MainActivity extends Activity {
                         String fullTitle = "All".equals(tab.label) && !"Home".equals(baseTitle)
                                 ? baseTitle
                                 : baseTitle + " • " + tab.label;
-                        loadVideos(tab.query, fullTitle);
+                        loadVideos(tab.query, fullTitle, isShortsFeed);
                     } else {
                         showWatchHistory();
                     }
@@ -1067,30 +1072,34 @@ public class MainActivity extends Activity {
     }
 
     private void loadVideos(final String searchQuery, final String titleText) {
+        loadVideos(searchQuery, titleText, false);
+    }
+
+    private void loadVideos(final String searchQuery, final String titleText, final boolean isShortsFeed) {
         final int requestId = ++activeRequestId;
         activeSession = null;
         isLoadingMore = false;
-        final List<String> homeSeeds = searchQuery == null
+        final List<String> homeSeeds = (!isShortsFeed && searchQuery == null)
                 ? HistoryRepository.buildPersonalizedHomeSeeds(this)
                 : null;
-        final Set<String> skipWatched = searchQuery == null
+        final Set<String> skipWatched = (!isShortsFeed && searchQuery == null)
                 ? HistoryRepository.getWatchedUrlSet(this)
                 : null;
-        final String resolvedTitle = (searchQuery == null && homeSeeds != null && !homeSeeds.isEmpty())
+        final String resolvedTitle = (!isShortsFeed && searchQuery == null && homeSeeds != null && !homeSeeds.isEmpty())
                 ? getString(R.string.section_home_for_you)
                 : titleText;
 
         sectionTitle.setText(resolvedTitle);
         loadingBar.setVisibility(View.VISIBLE);
         statusText.setVisibility(View.VISIBLE);
-        statusText.setText(searchQuery == null ? R.string.loading_trending : R.string.loading_search);
+        statusText.setText((!isShortsFeed && searchQuery == null) ? R.string.loading_trending : R.string.loading_search);
 
         feedExecutor.execute(new Runnable() {
             @Override
             public void run() {
                 try {
                     final YouTubeRepository.FeedSession session = new YouTubeRepository.FeedSession(
-                            searchQuery, homeSeeds, skipWatched
+                            searchQuery, homeSeeds, skipWatched, isShortsFeed
                     );
                     final List<YouTubeRepository.VideoItem> items = session.loadInitialBatch();
                     mainHandler.post(new Runnable() {

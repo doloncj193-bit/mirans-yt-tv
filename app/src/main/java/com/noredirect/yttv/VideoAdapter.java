@@ -67,9 +67,11 @@ public class VideoAdapter extends BaseAdapter {
 
         YouTubeRepository.VideoItem item = getItem(position);
         holder.title.setText(item.title != null ? item.title : "");
-        holder.duration.setText(formatDuration(item.durationSeconds));
+        holder.duration.setText(item.isShort ? "SHORT" : formatDuration(item.durationSeconds));
 
-        String meta = buildMeta(item.uploader, item.viewCount);
+        String meta = (item.metaOverride != null && !item.metaOverride.isEmpty())
+                ? item.metaOverride
+                : buildMeta(item.uploader, item.viewCount);
         holder.meta.setText(meta);
 
         ThumbnailLoader.load(item.thumbnailUrl, holder.thumb);

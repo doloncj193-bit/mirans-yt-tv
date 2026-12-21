@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "2.3.1",
+  "versionCode": 12,
+  "versionName": "2.3.2",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Mobile UI polish: moved Clear button inside the Search bar and hid the Home header & sub-category tabs on the mobile Home feed for a cleaner view. TV version remains unchanged."
+  "notes": "Fixed Shorts tab: fetches real YouTube Shorts directly from Innertube (shortsLockupViewModel) with pagination and SHORT badge instead of empty/long tutorial results."
 }
