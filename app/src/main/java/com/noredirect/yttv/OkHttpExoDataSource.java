@@ -68,10 +68,9 @@ public class OkHttpExoDataSource extends BaseDataSource {
         transferInitializing(dataSpec);
 
         String url = dataSpec.uri.toString();
-        Request.Builder builder = new Request.Builder().url(url);
-        if (url.contains("c=WEB") && webUserAgent != null && !webUserAgent.isEmpty()) {
-            builder.header("User-Agent", webUserAgent);
-        }
+        Request.Builder builder = new Request.Builder()
+                .url(url)
+                .header("User-Agent", resolveUserAgentForUrl(url, webUserAgent));
 
         if (dataSpec.position > 0 || dataSpec.length != C.LENGTH_UNSET) {
             String range = dataSpec.length != C.LENGTH_UNSET
@@ -153,6 +152,21 @@ public class OkHttpExoDataSource extends BaseDataSource {
             opened = false;
             transferEnded();
         }
+    }
+
+    private static String resolveUserAgentForUrl(String url, String fallbackWebUa) {
+        if (url.contains("c=EgVo2aDSNQ")) {
+            return "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; GB)";
+        }
+        if (url.contains("c=ANDROID")) {
+            return "com.google.android.youtube/19.28.35 (Linux; U; Android 14) gzip";
+        }
+        if (url.contains("c=IOS")) {
+            return "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)";
+        }
+        return (fallbackWebUa != null && !fallbackWebUa.isEmpty())
+                ? fallbackWebUa
+                : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     }
 
     private void closeConnectionQuietly() {

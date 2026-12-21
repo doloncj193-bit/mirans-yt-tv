@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "2.2.0",
+  "versionCode": 5,
+  "versionName": "2.2.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "YouTube-style mobile player interface with center controls, sound/fullscreen icons, and More videos strip (TV layout unchanged)."
+  "notes": "Fixed HTTP 403 error on 1080p streams using IPv4-consistent DNS and client-matched User-Agent."
 }
