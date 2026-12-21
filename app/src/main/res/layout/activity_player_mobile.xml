@@ -63,16 +63,20 @@
             android:paddingEnd="12dp"
             android:paddingBottom="18dp">
 
-            <Button
+            <FrameLayout
                 android:id="@+id/btn_mobile_back"
                 android:layout_width="38dp"
                 android:layout_height="38dp"
                 android:background="@drawable/mobile_circle_btn_bg"
-                android:padding="0dp"
-                android:text="⌄"
-                android:textColor="#FFFFFF"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+                android:clickable="true"
+                android:focusable="true">
+
+                <com.noredirect.yttv.NavIconView
+                    android:id="@+id/icon_mobile_back"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -199,18 +203,20 @@
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <Button
+                <FrameLayout
                     android:id="@+id/btn_vol_mute"
-                    android:layout_width="wrap_content"
+                    android:layout_width="34dp"
                     android:layout_height="34dp"
                     android:background="@drawable/mobile_circle_btn_bg"
-                    android:minWidth="34dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="🔊"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="13sp" />
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <com.noredirect.yttv.NavIconView
+                        android:id="@+id/icon_vol_mute"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_gravity="center" />
+                </FrameLayout>
 
                 <Button
                     android:id="@+id/btn_fullscreen"

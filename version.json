@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "2.5.1",
+  "versionCode": 20,
+  "versionName": "2.5.2",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Fixed 'No playable video streams found' on Live streams by adding HLS (m3u8) live playback support, switched default Home feed from Live kiosk to Trending, and ensured Up Next always populates."
+  "notes": "Updated mobile player Back and Mute buttons to use the same crisp white centered vector icons as Shorts. TV player remains unchanged."
 }

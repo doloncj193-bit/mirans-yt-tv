@@ -80,13 +80,15 @@ public class PlayerActivity extends Activity {
     private SeekBar seekBar;
     private View mobileTopBar;
     private View mobileBottomBar;
-    private Button btnMobileBack;
+    private View btnMobileBack;
+    private NavIconView iconMobileBack;
+    private NavIconView iconVolMute;
     private Button btnFullscreen;
     private Button btnPlayPause;
     private Button btnRewind;
     private Button btnForward;
     private Button btnVolDown;
-    private Button btnVolMute;
+    private View btnVolMute;
     private Button btnVolUp;
     private Button btnQuality;
     private Button btnNext;
@@ -198,6 +200,14 @@ public class PlayerActivity extends Activity {
         mobileTopBar = findViewById(R.id.mobile_top_bar);
         mobileBottomBar = findViewById(R.id.mobile_bottom_bar);
         btnMobileBack = findViewById(R.id.btn_mobile_back);
+        iconMobileBack = findViewById(R.id.icon_mobile_back);
+        if (iconMobileBack != null) {
+            iconMobileBack.setIconType(NavIconView.ICON_BACK);
+        }
+        iconVolMute = findViewById(R.id.icon_vol_mute);
+        if (iconVolMute != null) {
+            iconVolMute.setIconType(NavIconView.ICON_VOL_ON);
+        }
         btnFullscreen = findViewById(R.id.btn_fullscreen);
         btnPlayPause = findViewById(R.id.btn_play_pause);
         btnRewind = findViewById(R.id.btn_rewind);
@@ -915,10 +925,10 @@ public class PlayerActivity extends Activity {
         if (player != null) {
             player.setVolume(volumePercent / 100f);
         }
-        if (isTvMode) {
-            btnVolMute.setText(volumePercent == 0 ? R.string.btn_unmute : R.string.btn_mute);
-        } else {
-            btnVolMute.setText(volumePercent == 0 ? "🔇" : "🔊");
+        if (isTvMode && btnVolMute instanceof Button) {
+            ((Button) btnVolMute).setText(volumePercent == 0 ? R.string.btn_unmute : R.string.btn_mute);
+        } else if (iconVolMute != null) {
+            iconVolMute.setIconType(volumePercent == 0 ? NavIconView.ICON_VOL_OFF : NavIconView.ICON_VOL_ON);
         }
         if (showHudIndicator) {
             String hud = volumePercent == 0
