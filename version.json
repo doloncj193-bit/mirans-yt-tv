@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "2.2.3",
+  "versionCode": 8,
+  "versionName": "2.2.4",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Personalized Home feed based on your most-watched channels and video types, localized for BD."
+  "notes": "Keep mobile player navigation compact in landscape mode without suggested videos covering the screen."
 }

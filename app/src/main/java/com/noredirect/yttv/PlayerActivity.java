@@ -72,6 +72,8 @@ public class PlayerActivity extends Activity {
     private TextView txtSubtitle;
     private TextView txtTime;
     private SeekBar seekBar;
+    private View mobileTopBar;
+    private View mobileBottomBar;
     private Button btnMobileBack;
     private Button btnFullscreen;
     private Button btnPlayPause;
@@ -151,6 +153,7 @@ public class PlayerActivity extends Activity {
         configureControls();
         applyVolumeToPlayer(false);
         updateFullscreenButtonUi();
+        applyMobileOrientationSpacing();
 
         String videoUrl = getIntent().getStringExtra(EXTRA_VIDEO_URL);
         String initialTitle = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
@@ -176,6 +179,8 @@ public class PlayerActivity extends Activity {
         txtSubtitle = findViewById(R.id.player_subtitle);
         txtTime = findViewById(R.id.player_time);
         seekBar = findViewById(R.id.player_seekbar);
+        mobileTopBar = findViewById(R.id.mobile_top_bar);
+        mobileBottomBar = findViewById(R.id.mobile_bottom_bar);
         btnMobileBack = findViewById(R.id.btn_mobile_back);
         btnFullscreen = findViewById(R.id.btn_fullscreen);
         btnPlayPause = findViewById(R.id.btn_play_pause);
@@ -303,7 +308,8 @@ public class PlayerActivity extends Activity {
         btnRelated.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (!isTvMode) {
+                boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+                if (!isTvMode && !isLandscape) {
                     toggleMobileRelatedStrip();
                 } else {
                     showRelatedDialog();
@@ -722,6 +728,31 @@ public class PlayerActivity extends Activity {
         super.onConfigurationChanged(newConfig);
         setImmersiveUi();
         updateFullscreenButtonUi();
+        applyMobileOrientationSpacing();
+    }
+
+    private void applyMobileOrientationSpacing() {
+        if (isTvMode) {
+            return;
+        }
+        boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (isLandscape) {
+            relatedStripLabel.setVisibility(View.GONE);
+            relatedScroll.setVisibility(View.GONE);
+        }
+        float density = getResources().getDisplayMetrics().density;
+        if (mobileTopBar != null) {
+            int padH = Math.round(12 * density);
+            int padTop = Math.round((isLandscape ? 8 : 12) * density);
+            int padBottom = Math.round((isLandscape ? 8 : 18) * density);
+            mobileTopBar.setPadding(padH, padTop, padH, padBottom);
+        }
+        if (mobileBottomBar != null) {
+            int padH = Math.round(14 * density);
+            int padTop = Math.round((isLandscape ? 8 : 18) * density);
+            int padBottom = Math.round((isLandscape ? 6 : 8) * density);
+            mobileBottomBar.setPadding(padH, padTop, padH, padBottom);
+        }
     }
 
     private void showHud(String text) {
