@@ -77,6 +77,9 @@ public class MainActivity extends Activity {
     private LiquidGlassNavBackground glassNavBg;
     private NavIconView[] mobileNavIcons;
     private TextView[] mobileNavLabels;
+    private HorizontalScrollView mobileCategoriesScroll;
+    private LinearLayout mobileCategoriesContainer;
+    private Button activeMobileCategoryChip;
     private int activeMobileTab = MOBILE_TAB_HOME;
     private boolean glassRefreshScheduled = false;
     private final Runnable refreshGlassRunnable = new Runnable() {
@@ -217,6 +220,8 @@ public class MainActivity extends Activity {
         } else {
             mobileBottomNav = findViewById(R.id.mobile_bottom_nav);
             glassNavBg = findViewById(R.id.glass_nav_bg);
+            mobileCategoriesScroll = findViewById(R.id.mobile_categories_scroll);
+            mobileCategoriesContainer = findViewById(R.id.mobile_categories_container);
         }
 
         searchInput = findViewById(R.id.search_input);
@@ -277,6 +282,8 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 setActiveMobileTab(MOBILE_TAB_SHORTS);
+                setActiveMobileCategoryChip(null);
+                setMobileCategoriesVisible(false);
                 hideSuggestions();
                 hideKeyboard();
                 sectionTitle.setVisibility(View.VISIBLE);
@@ -288,6 +295,8 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 setActiveMobileTab(MOBILE_TAB_LIBRARY);
+                setActiveMobileCategoryChip(null);
+                setMobileCategoriesVisible(false);
                 showSubTabs(View.NO_ID, historySubTabs(), false);
                 showWatchHistory();
             }
@@ -299,7 +308,94 @@ public class MainActivity extends Activity {
             }
         });
 
+        setupMobileCategoryChips();
         setActiveMobileTab(MOBILE_TAB_HOME);
+    }
+
+    private void setupMobileCategoryChips() {
+        if (mobileCategoriesContainer == null) {
+            return;
+        }
+        mobileCategoriesContainer.removeAllViews();
+        final String[] labels = new String[]{
+                "Movies", "Drama", "Songs", "Sports", "News", "Islamic", "Cartoon", "Gaming"
+        };
+        final SubTab[][] tabSets = new SubTab[][]{
+                moviesSubTabs(),
+                dramaSubTabs(),
+                songsSubTabs(),
+                sportsSubTabs(),
+                newsSubTabs(),
+                islamicSubTabs(),
+                cartoonsSubTabs(),
+                gamingSubTabs()
+        };
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(14 * density);
+        int heightPx = Math.round(34 * density);
+        int marginEnd = Math.round(8 * density);
+
+        for (int i = 0; i < labels.length; i++) {
+            final String label = labels[i];
+            final SubTab[] tabs = tabSets[i];
+            final Button chip = new Button(this);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    heightPx
+            );
+            lp.setMargins(0, 0, marginEnd, 0);
+            chip.setLayoutParams(lp);
+            chip.setBackgroundResource(R.drawable.btn_tv_bg);
+            chip.setTextColor(getResources().getColorStateList(R.color.btn_tv_text));
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            chip.setTypeface(null, Typeface.BOLD);
+            chip.setAllCaps(false);
+            chip.setPadding(padH, 0, padH, 0);
+            chip.setMinimumWidth(0);
+            chip.setMinWidth(0);
+            chip.setMinimumHeight(0);
+            chip.setMinHeight(0);
+            chip.setFocusable(true);
+            chip.setText(label);
+
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (activeMobileCategoryChip == chip) {
+                        selectMobileHome();
+                        return;
+                    }
+                    setActiveMobileTab(MOBILE_TAB_HOME);
+                    setActiveMobileCategoryChip(chip);
+                    setMobileCategoriesVisible(true);
+                    hideSuggestions();
+                    hideKeyboard();
+                    sectionTitle.setVisibility(View.GONE);
+                    showSubTabs(View.NO_ID, tabs, true, false);
+                    loadVideos(tabs[0].query, label, false);
+                }
+            });
+
+            mobileCategoriesContainer.addView(chip);
+        }
+    }
+
+    private void setActiveMobileCategoryChip(Button chip) {
+        if (activeMobileCategoryChip != null) {
+            activeMobileCategoryChip.setSelected(false);
+        }
+        activeMobileCategoryChip = chip;
+        if (activeMobileCategoryChip != null) {
+            activeMobileCategoryChip.setSelected(true);
+        }
+    }
+
+    private void setMobileCategoriesVisible(boolean visible) {
+        if (mobileCategoriesScroll != null) {
+            mobileCategoriesScroll.setVisibility(visible ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void adjustMobilePillWidth() {
@@ -343,6 +439,8 @@ public class MainActivity extends Activity {
 
     private void selectMobileHome() {
         setActiveMobileTab(MOBILE_TAB_HOME);
+        setActiveMobileCategoryChip(null);
+        setMobileCategoriesVisible(true);
         hideSuggestions();
         hideKeyboard();
         sectionTitle.setVisibility(View.GONE);
@@ -367,6 +465,8 @@ public class MainActivity extends Activity {
                             UpdateManager.showUpdateMenuDialog(MainActivity.this);
                         } else if (which == 1) {
                             setActiveMobileTab(MOBILE_TAB_LIBRARY);
+                            setActiveMobileCategoryChip(null);
+                            setMobileCategoriesVisible(false);
                             showSubTabs(View.NO_ID, historySubTabs(), false);
                             showWatchHistory();
                         } else if (which == 2) {
@@ -575,6 +675,28 @@ public class MainActivity extends Activity {
                 new SubTab("Jamuna TV", "jamuna tv news"),
                 new SubTab("Channel 24", "channel 24 bangla news"),
                 new SubTab("World", "bbc al jazeera live news")
+        };
+    }
+
+    private SubTab[] islamicSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "islamic gojol waz bangla"),
+                new SubTab("Gojol", "bangla islamic gojol"),
+                new SubTab("Waz", "bangla waz mahfil"),
+                new SubTab("Quran", "quran tilawat beautiful"),
+                new SubTab("Nasheed", "islamic nasheed"),
+                new SubTab("Lecture", "islamic lecture bangla")
+        };
+    }
+
+    private SubTab[] gamingSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "gaming gameplay bangla"),
+                new SubTab("Free Fire", "free fire gameplay bangla"),
+                new SubTab("PUBG", "pubg mobile gameplay"),
+                new SubTab("Minecraft", "minecraft bangla gameplay"),
+                new SubTab("GTA V", "gta 5 gameplay"),
+                new SubTab("Esports", "gaming esports tournament")
         };
     }
 
@@ -990,6 +1112,8 @@ public class MainActivity extends Activity {
 
     private void applySuggestionAndSearch(String suggestion) {
         setActiveNav(navSearch);
+        setActiveMobileCategoryChip(null);
+        setMobileCategoriesVisible(false);
         sectionTitle.setVisibility(View.VISIBLE);
         hideSubTabs();
         suppressSuggestionWatcher = true;
@@ -1017,6 +1141,8 @@ public class MainActivity extends Activity {
             return;
         }
         setActiveNav(navSearch);
+        setActiveMobileCategoryChip(null);
+        setMobileCategoriesVisible(false);
         sectionTitle.setVisibility(View.VISIBLE);
         hideSubTabs();
         hideKeyboard();
@@ -1177,7 +1303,7 @@ public class MainActivity extends Activity {
                 }
                 return;
             }
-        } else if (activeMobileTab != MOBILE_TAB_HOME) {
+        } else if (activeMobileTab != MOBILE_TAB_HOME || activeMobileCategoryChip != null) {
             selectMobileHome();
             return;
         }

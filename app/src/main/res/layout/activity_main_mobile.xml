@@ -106,6 +106,25 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
+        <!-- Mobile Horizontal Category Pills Strip (right below Search bar) -->
+        <HorizontalScrollView
+            android:id="@+id/mobile_categories_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/mobile_categories_container"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
         <TextView
             android:id="@+id/section_title"
             android:layout_width="match_parent"

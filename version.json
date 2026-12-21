@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "2.3.3",
+  "versionCode": 14,
+  "versionName": "2.3.4",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Removed Categories tab from the mobile liquid-glass bottom navigation bar (now Home, Shorts, Library, Profile). TV sidebar remains unchanged."
+  "notes": "Added horizontal scrollable category pills right below the mobile Search bar (Movies, Drama, Songs, Sports, News, Islamic, Cartoon, Gaming) with sub-category tabs. TV version remains unchanged."
 }
