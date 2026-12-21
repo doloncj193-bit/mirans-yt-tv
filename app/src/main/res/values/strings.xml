@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Miran\'s YT</string>
-    <string name="yt_brand">Miran\'s YT</string>
+    <string name="app_name">MiMo Tube</string>
+    <string name="yt_brand">MiMo Tube</string>
     <string name="splash_credit">Developed By Minhaj</string>
     <string name="btn_search">Search</string>
     <string name="btn_clear">Clear</string>
@@ -21,7 +21,7 @@
     <string name="nav_library_label">Library</string>
     <string name="nav_profile_label">Profile</string>
     <string name="choose_category">Categories</string>
-    <string name="profile_title">Miran\'s YT</string>
+    <string name="profile_title">MiMo Tube</string>
 
     <string name="loading_trending">Loading videos...</string>
     <string name="loading_search">Loading videos...</string>
@@ -71,6 +71,6 @@
     <string name="please_wait">Downloading APK, please wait...</string>
     <string name="update_download_failed">Download failed: %1$s</string>
     <string name="install_permission_title">Permission Required</string>
-    <string name="install_permission_msg">Please allow \"Install unknown apps\" for Miran\'s YT in Settings, then tap Update again.</string>
+    <string name="install_permission_msg">Please allow \"Install unknown apps\" for MiMo Tube in Settings, then tap Update again.</string>
     <string name="btn_open_settings">Open Settings</string>
 </resources>

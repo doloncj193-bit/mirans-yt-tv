@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "2.8.2",
+  "versionCode": 29,
+  "versionName": "2.9.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Updated mobile liquid-glass bottom nav bar tint to clean 20% black (#33000000) with subtle optical highlights. TV version remains unchanged."
+  "notes": "Renamed app to MiMo Tube across launcher, splash screen, TV sidebar, Profile dialog, and update prompts. In-app updates work seamlessly without uninstalling."
 }
