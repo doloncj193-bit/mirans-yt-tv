@@ -20,6 +20,7 @@ import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
@@ -33,6 +34,9 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.exoplayer2.ui.PlayerView;
 
 import java.util.List;
 import java.util.Set;
@@ -80,6 +84,32 @@ public class MainActivity extends Activity {
     private HorizontalScrollView mobileCategoriesScroll;
     private LinearLayout mobileCategoriesContainer;
     private Button activeMobileCategoryChip;
+    private View miniPlayerCard;
+    private PlayerView miniPlayerView;
+    private Button miniBtnPlayPause;
+    private Button miniBtnClose;
+    private ProgressBar miniProgress;
+    private boolean isOpeningPlayer = false;
+    private final Runnable miniProgressTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (isTvMode || isFinishing() || miniPlayerCard == null || miniPlayerCard.getVisibility() != View.VISIBLE) {
+                return;
+            }
+            ExoPlayer p = PlayerHolder.getPlayer();
+            if (p != null) {
+                long dur = p.getDuration();
+                long pos = p.getCurrentPosition();
+                if (dur > 0 && pos >= 0 && miniProgress != null) {
+                    miniProgress.setProgress((int) Math.min(1000L, (pos * 1000L) / dur));
+                }
+                if (miniBtnPlayPause != null) {
+                    miniBtnPlayPause.setText(p.isPlaying() ? "❚❚" : "▶");
+                }
+            }
+            mainHandler.postDelayed(this, 250);
+        }
+    };
     private int activeMobileTab = MOBILE_TAB_HOME;
     private boolean glassRefreshScheduled = false;
     private final Runnable refreshGlassRunnable = new Runnable() {
@@ -200,7 +230,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        isOpeningPlayer = false;
         UpdateManager.checkSilentlyOnStartup(this);
+        if (!isTvMode) {
+            syncMiniPlayer();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        mainHandler.removeCallbacks(miniProgressTicker);
+        if (!isTvMode && !isOpeningPlayer && PlayerHolder.isMinimized()) {
+            PlayerHolder.pauseIfPlaying();
+        }
+        super.onPause();
     }
 
     private void bindViews() {
@@ -222,6 +265,11 @@ public class MainActivity extends Activity {
             glassNavBg = findViewById(R.id.glass_nav_bg);
             mobileCategoriesScroll = findViewById(R.id.mobile_categories_scroll);
             mobileCategoriesContainer = findViewById(R.id.mobile_categories_container);
+            miniPlayerCard = findViewById(R.id.mini_player_card);
+            miniPlayerView = findViewById(R.id.mini_player_view);
+            miniBtnPlayPause = findViewById(R.id.mini_btn_play_pause);
+            miniBtnClose = findViewById(R.id.mini_btn_close);
+            miniProgress = findViewById(R.id.mini_progress);
         }
 
         searchInput = findViewById(R.id.search_input);
@@ -302,7 +350,95 @@ public class MainActivity extends Activity {
         });
 
         setupMobileCategoryChips();
+        setupMiniPlayer();
         setActiveMobileTab(MOBILE_TAB_HOME);
+    }
+
+    private void setupMiniPlayer() {
+        if (miniPlayerCard == null || miniPlayerView == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            float density = getResources().getDisplayMetrics().density;
+            miniPlayerCard.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+            miniPlayerCard.setClipToOutline(true);
+            miniPlayerCard.setElevation(14f * density);
+        }
+        miniPlayerCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                expandMiniPlayer();
+            }
+        });
+        if (miniBtnPlayPause != null) {
+            miniBtnPlayPause.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    ExoPlayer p = PlayerHolder.getPlayer();
+                    if (p != null) {
+                        boolean willPlay = !p.isPlaying();
+                        p.setPlayWhenReady(willPlay);
+                        miniBtnPlayPause.setText(willPlay ? "❚❚" : "▶");
+                    }
+                }
+            });
+        }
+        if (miniBtnClose != null) {
+            miniBtnClose.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dismissMiniPlayer();
+                }
+            });
+        }
+    }
+
+    private void syncMiniPlayer() {
+        if (miniPlayerCard == null || miniPlayerView == null) {
+            return;
+        }
+        if (PlayerHolder.isMinimized()) {
+            ExoPlayer p = PlayerHolder.getPlayer();
+            miniPlayerView.setPlayer(p);
+            miniPlayerCard.setVisibility(View.VISIBLE);
+            if (miniBtnPlayPause != null && p != null) {
+                miniBtnPlayPause.setText(p.isPlaying() ? "❚❚" : "▶");
+            }
+            mainHandler.removeCallbacks(miniProgressTicker);
+            mainHandler.post(miniProgressTicker);
+        } else {
+            mainHandler.removeCallbacks(miniProgressTicker);
+            miniPlayerView.setPlayer(null);
+            miniPlayerCard.setVisibility(View.GONE);
+        }
+    }
+
+    private void expandMiniPlayer() {
+        if (!PlayerHolder.hasActiveSession()) {
+            dismissMiniPlayer();
+            return;
+        }
+        isOpeningPlayer = true;
+        mainHandler.removeCallbacks(miniProgressTicker);
+        if (miniPlayerView != null) {
+            miniPlayerView.setPlayer(null);
+        }
+        Intent intent = new Intent(this, PlayerActivity.class);
+        intent.putExtra(PlayerActivity.EXTRA_RESUME_MINI, true);
+        intent.putExtra(PlayerActivity.EXTRA_VIDEO_URL, PlayerHolder.getCurrentUrl());
+        intent.putExtra(PlayerActivity.EXTRA_VIDEO_TITLE, PlayerHolder.getCurrentTitle());
+        startActivity(intent);
+    }
+
+    private void dismissMiniPlayer() {
+        mainHandler.removeCallbacks(miniProgressTicker);
+        if (miniPlayerView != null) {
+            miniPlayerView.setPlayer(null);
+        }
+        if (miniPlayerCard != null) {
+            miniPlayerCard.setVisibility(View.GONE);
+        }
+        PlayerHolder.clearAndRelease();
     }
 
     private void setupMobileCategoryChips() {
@@ -1255,6 +1391,10 @@ public class MainActivity extends Activity {
     }
 
     private void openInAppPlayer(YouTubeRepository.VideoItem item) {
+        isOpeningPlayer = true;
+        if (!isTvMode && miniPlayerView != null) {
+            miniPlayerView.setPlayer(null);
+        }
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_VIDEO_URL, item.url);
         intent.putExtra(PlayerActivity.EXTRA_VIDEO_TITLE, item.title);
@@ -1328,6 +1468,14 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         ThumbnailLoader.setOnLoadedListener(null);
         mainHandler.removeCallbacksAndMessages(null);
+        if (!isTvMode) {
+            if (miniPlayerView != null) {
+                miniPlayerView.setPlayer(null);
+            }
+            if (isFinishing()) {
+                PlayerHolder.clearAndRelease();
+            }
+        }
         feedExecutor.shutdownNow();
         suggestionExecutor.shutdownNow();
         super.onDestroy();

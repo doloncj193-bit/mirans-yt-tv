@@ -58,6 +58,7 @@ public class PlayerActivity extends Activity {
 
     public static final String EXTRA_VIDEO_URL = "video_url";
     public static final String EXTRA_VIDEO_TITLE = "video_title";
+    public static final String EXTRA_RESUME_MINI = "resume_mini";
 
     private static final String PREFS_NAME = "noredirect_yt_prefs";
     private static final String KEY_PREFERRED_HEIGHT = "pref_quality_height";
@@ -116,6 +117,9 @@ public class PlayerActivity extends Activity {
     private YouTubeRepository.PlayableVideo currentVideo;
     private int currentQualityIndex = 0;
     private boolean isUserSeeking = false;
+    private boolean isMinimizing = false;
+    private boolean isOpeningRelated = false;
+    private Player.Listener playerListener;
     private int firstRelatedCardId = View.NO_ID;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -172,6 +176,52 @@ public class PlayerActivity extends Activity {
 
         String videoUrl = getIntent().getStringExtra(EXTRA_VIDEO_URL);
         String initialTitle = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
+        boolean resumeMini = !isTvMode
+                && getIntent().getBooleanExtra(EXTRA_RESUME_MINI, false)
+                && PlayerHolder.hasActiveSession();
+
+        if (resumeMini) {
+            PlayerHolder.clearMinimized();
+            volumePercent = clampVolumePercent(PlayerHolder.getVolumePercent());
+            if (volumePercent > 0) {
+                lastUnmutedPercent = volumePercent;
+            }
+            applyVolumeToPlayer(false);
+            String title = PlayerHolder.getCurrentTitle();
+            if (title != null) {
+                txtTitle.setText(title);
+                if (watchTitle != null) {
+                    watchTitle.setText(title);
+                }
+            }
+            YouTubeRepository.PlayableVideo existing = PlayerHolder.getCurrentVideo();
+            if (existing != null && existing.qualities != null && !existing.qualities.isEmpty()) {
+                currentVideo = existing;
+                currentQualityIndex = Math.min(PlayerHolder.getCurrentQualityIndex(), existing.qualities.size() - 1);
+                txtTitle.setText(existing.title != null ? existing.title : "");
+                txtSubtitle.setText(existing.uploader != null ? existing.uploader : "");
+                if (watchTitle != null) {
+                    watchTitle.setText(existing.title != null ? existing.title : "");
+                }
+                if (watchChannel != null) {
+                    watchChannel.setText(existing.uploader != null ? existing.uploader : "");
+                }
+                btnQuality.setText(getString(R.string.quality_label, existing.qualities.get(currentQualityIndex).label));
+                populateRelatedStrip(existing.relatedVideos);
+                bufferingBar.setVisibility(player.getPlaybackState() == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
+                updatePlayPauseLabel();
+                updateProgressUi();
+                handler.post(updateProgressRunnable);
+                showOverlay(true);
+            } else {
+                String fallbackUrl = PlayerHolder.getCurrentUrl();
+                if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                    loadVideoStreams(fallbackUrl);
+                }
+            }
+            return;
+        }
+
         if (initialTitle != null) {
             txtTitle.setText(initialTitle);
             if (watchTitle != null) {
@@ -185,6 +235,11 @@ public class PlayerActivity extends Activity {
             return;
         }
 
+        if (!isTvMode) {
+            PlayerHolder.setSessionMeta(videoUrl, initialTitle);
+            PlayerHolder.setVolumePercent(volumePercent);
+            player.stop();
+        }
         loadVideoStreams(videoUrl);
     }
 
@@ -245,37 +300,37 @@ public class PlayerActivity extends Activity {
     }
 
     private void initPlayer() {
-        OkHttpExoDataSource.Factory okHttpFactory = new OkHttpExoDataSource.Factory(
-                YtApp.getSharedHttpClient(),
-                STREAM_USER_AGENT
-        );
-        mediaSourceFactory = new ProgressiveMediaSource.Factory(okHttpFactory);
-        OkHttpExoDataSource.Factory hlsOkHttpFactory = new OkHttpExoDataSource.Factory(
-                YtApp.getSharedHttpClient(),
-                STREAM_USER_AGENT,
-                true
-        );
-        hlsMediaSourceFactory = new HlsMediaSource.Factory(hlsOkHttpFactory);
+        if (isTvMode) {
+            OkHttpExoDataSource.Factory okHttpFactory = new OkHttpExoDataSource.Factory(
+                    YtApp.getSharedHttpClient(),
+                    STREAM_USER_AGENT
+            );
+            mediaSourceFactory = new ProgressiveMediaSource.Factory(okHttpFactory);
+            OkHttpExoDataSource.Factory hlsOkHttpFactory = new OkHttpExoDataSource.Factory(
+                    YtApp.getSharedHttpClient(),
+                    STREAM_USER_AGENT,
+                    true
+            );
+            hlsMediaSourceFactory = new HlsMediaSource.Factory(hlsOkHttpFactory);
 
-        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
-                .setEnableDecoderFallback(true);
+            DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
+                    .setEnableDecoderFallback(true);
 
-        boolean lowRam = isTvMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP;
-        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                        lowRam ? 15_000 : 20_000,
-                        lowRam ? 25_000 : 40_000,
-                        1_500,
-                        2_500
-                )
-                .build();
+            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(15_000, 25_000, 1_500, 2_500)
+                    .build();
 
-        player = new ExoPlayer.Builder(this, renderersFactory)
-                .setLoadControl(loadControl)
-                .build();
+            player = new ExoPlayer.Builder(this, renderersFactory)
+                    .setLoadControl(loadControl)
+                    .build();
+        } else {
+            player = PlayerHolder.getOrCreatePlayer(this, false);
+            mediaSourceFactory = PlayerHolder.getMediaSourceFactory();
+            hlsMediaSourceFactory = PlayerHolder.getHlsMediaSourceFactory();
+        }
         playerView.setPlayer(player);
 
-        player.addListener(new Player.Listener() {
+        playerListener = new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
                 boolean buffering = playbackState == Player.STATE_BUFFERING;
@@ -297,7 +352,8 @@ public class PlayerActivity extends Activity {
             public void onPlayerError(PlaybackException error) {
                 handlePlaybackError(error);
             }
-        });
+        };
+        player.addListener(playerListener);
     }
 
     private void configureControls() {
@@ -396,7 +452,7 @@ public class PlayerActivity extends Activity {
                     if (isLandscape) {
                         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                     } else {
-                        finish();
+                        minimizeAndFinish();
                     }
                 }
             });
@@ -496,6 +552,9 @@ public class PlayerActivity extends Activity {
 
         int preferredHeight = prefs.getInt(KEY_PREFERRED_HEIGHT, DEFAULT_PREFERRED_HEIGHT);
         currentQualityIndex = pickBestQualityIndex(video.qualities, preferredHeight);
+        if (!isTvMode) {
+            PlayerHolder.setLoadedVideo(video, currentQualityIndex);
+        }
         playQualityAt(currentQualityIndex, 0L, true);
         handler.post(updateProgressRunnable);
     }
@@ -592,6 +651,9 @@ public class PlayerActivity extends Activity {
             return;
         }
         currentQualityIndex = index;
+        if (!isTvMode) {
+            PlayerHolder.setQualityIndex(index);
+        }
         YouTubeRepository.QualityOption option = currentVideo.qualities.get(index);
         btnQuality.setText(getString(R.string.quality_label, option.label));
 
@@ -735,10 +797,31 @@ public class PlayerActivity extends Activity {
 
     private void openVideo(YouTubeRepository.VideoItem next) {
         HistoryRepository.recordWatch(this, next);
+        isOpeningRelated = true;
+        if (!isTvMode && player != null) {
+            if (playerListener != null) {
+                player.removeListener(playerListener);
+            }
+            playerView.setPlayer(null);
+        }
         Intent intent = new Intent(PlayerActivity.this, PlayerActivity.class);
         intent.putExtra(EXTRA_VIDEO_URL, next.url);
         intent.putExtra(EXTRA_VIDEO_TITLE, next.title);
         startActivity(intent);
+        finish();
+    }
+
+    private void minimizeAndFinish() {
+        if (!isTvMode && PlayerHolder.hasActiveSession()) {
+            isMinimizing = true;
+            PlayerHolder.markMinimized();
+            if (player != null && playerListener != null) {
+                player.removeListener(playerListener);
+            }
+            playerView.setPlayer(null);
+            finish();
+            return;
+        }
         finish();
     }
 
@@ -922,7 +1005,9 @@ public class PlayerActivity extends Activity {
     }
 
     private void applyVolumeToPlayer(boolean showHudIndicator) {
-        if (player != null) {
+        if (!isTvMode) {
+            PlayerHolder.setVolumePercent(volumePercent);
+        } else if (player != null) {
             player.setVolume(volumePercent / 100f);
         }
         if (isTvMode && btnVolMute instanceof Button) {
@@ -1081,7 +1166,11 @@ public class PlayerActivity extends Activity {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             return;
         }
-        if (isTvMode && controlsOverlay.getVisibility() == View.VISIBLE) {
+        if (!isTvMode) {
+            minimizeAndFinish();
+            return;
+        }
+        if (controlsOverlay.getVisibility() == View.VISIBLE) {
             controlsOverlay.setVisibility(View.GONE);
             handler.removeCallbacks(hideOverlayRunnable);
             return;
@@ -1119,7 +1208,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (player != null) {
+        if (!isMinimizing && !isOpeningRelated && player != null) {
             player.pause();
         }
     }
@@ -1128,9 +1217,17 @@ public class PlayerActivity extends Activity {
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
-        if (player != null) {
-            player.release();
-            player = null;
+        if (player != null && playerListener != null) {
+            player.removeListener(playerListener);
+        }
+        playerView.setPlayer(null);
+        if (isTvMode) {
+            if (player != null) {
+                player.release();
+                player = null;
+            }
+        } else if (!isMinimizing && !isOpeningRelated && !PlayerHolder.isMinimized()) {
+            PlayerHolder.clearAndRelease();
         }
         super.onDestroy();
     }

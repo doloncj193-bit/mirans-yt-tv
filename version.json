@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "2.5.2",
+  "versionCode": 21,
+  "versionName": "2.6.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Updated mobile player Back and Mute buttons to use the same crisp white centered vector icons as Shorts. TV player remains unchanged."
+  "notes": "Floating bottom-right mini-player on mobile: pressing Back from a video smoothly minimizes playback above the liquid-glass bottom nav bar with Play/Pause, Close (X), progress bar, and tap-to-expand without reloading. TV version remains unchanged."
 }

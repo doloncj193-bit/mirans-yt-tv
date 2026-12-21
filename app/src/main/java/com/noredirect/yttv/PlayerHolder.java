@@ -1,0 +1,167 @@
+package com.noredirect.yttv;
+
+import android.content.Context;
+import android.os.Build;
+
+import com.google.android.exoplayer2.DefaultLoadControl;
+import com.google.android.exoplayer2.DefaultRenderersFactory;
+import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.exoplayer2.source.ProgressiveMediaSource;
+import com.google.android.exoplayer2.source.hls.HlsMediaSource;
+
+/**
+ * Holds a single shared ExoPlayer session for seamless mobile transition between
+ * the full watch screen (PlayerActivity) and the floating corner mini-player (MainActivity).
+ */
+public final class PlayerHolder {
+
+    private static final String STREAM_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+    private static ExoPlayer player;
+    private static ProgressiveMediaSource.Factory mediaSourceFactory;
+    private static HlsMediaSource.Factory hlsMediaSourceFactory;
+
+    private static String currentUrl;
+    private static String currentTitle;
+    private static YouTubeRepository.PlayableVideo currentVideo;
+    private static int currentQualityIndex = 0;
+    private static int volumePercent = 100;
+    private static boolean minimized = false;
+
+    private PlayerHolder() {}
+
+    public static synchronized ExoPlayer getOrCreatePlayer(Context context, boolean lowRam) {
+        if (player == null) {
+            Context appCtx = context.getApplicationContext();
+            OkHttpExoDataSource.Factory okHttpFactory = new OkHttpExoDataSource.Factory(
+                    YtApp.getSharedHttpClient(),
+                    STREAM_USER_AGENT
+            );
+            mediaSourceFactory = new ProgressiveMediaSource.Factory(okHttpFactory);
+
+            OkHttpExoDataSource.Factory hlsOkHttpFactory = new OkHttpExoDataSource.Factory(
+                    YtApp.getSharedHttpClient(),
+                    STREAM_USER_AGENT,
+                    true
+            );
+            hlsMediaSourceFactory = new HlsMediaSource.Factory(hlsOkHttpFactory);
+
+            DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(appCtx)
+                    .setEnableDecoderFallback(true);
+
+            boolean useLowRam = lowRam || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP;
+            DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                            useLowRam ? 15_000 : 20_000,
+                            useLowRam ? 25_000 : 40_000,
+                            1_500,
+                            2_500
+                    )
+                    .build();
+
+            player = new ExoPlayer.Builder(appCtx, renderersFactory)
+                    .setLoadControl(loadControl)
+                    .build();
+        }
+        return player;
+    }
+
+    public static ExoPlayer getPlayer() {
+        return player;
+    }
+
+    public static ProgressiveMediaSource.Factory getMediaSourceFactory() {
+        return mediaSourceFactory;
+    }
+
+    public static HlsMediaSource.Factory getHlsMediaSourceFactory() {
+        return hlsMediaSourceFactory;
+    }
+
+    public static void setSessionMeta(String url, String title) {
+        currentUrl = url;
+        currentTitle = title;
+        currentVideo = null;
+        currentQualityIndex = 0;
+        minimized = false;
+    }
+
+    public static void setLoadedVideo(YouTubeRepository.PlayableVideo video, int qualityIndex) {
+        currentVideo = video;
+        currentQualityIndex = qualityIndex;
+        if (video != null && video.title != null) {
+            currentTitle = video.title;
+        }
+    }
+
+    public static void setQualityIndex(int qualityIndex) {
+        currentQualityIndex = qualityIndex;
+    }
+
+    public static void setVolumePercent(int pct) {
+        volumePercent = pct;
+        if (player != null) {
+            player.setVolume(pct / 100f);
+        }
+    }
+
+    public static int getVolumePercent() {
+        return volumePercent;
+    }
+
+    public static String getCurrentUrl() {
+        return currentUrl;
+    }
+
+    public static String getCurrentTitle() {
+        return currentTitle;
+    }
+
+    public static YouTubeRepository.PlayableVideo getCurrentVideo() {
+        return currentVideo;
+    }
+
+    public static int getCurrentQualityIndex() {
+        return currentQualityIndex;
+    }
+
+    public static boolean hasActiveSession() {
+        return player != null && currentUrl != null && !currentUrl.isEmpty();
+    }
+
+    public static boolean isMinimized() {
+        return minimized && hasActiveSession();
+    }
+
+    public static void markMinimized() {
+        if (hasActiveSession()) {
+            minimized = true;
+        }
+    }
+
+    public static void clearMinimized() {
+        minimized = false;
+    }
+
+    public static void pauseIfPlaying() {
+        if (player != null && player.isPlaying()) {
+            player.pause();
+        }
+    }
+
+    public static synchronized void clearAndRelease() {
+        minimized = false;
+        currentUrl = null;
+        currentTitle = null;
+        currentVideo = null;
+        currentQualityIndex = 0;
+        if (player != null) {
+            player.stop();
+            player.release();
+            player = null;
+        }
+        mediaSourceFactory = null;
+        hlsMediaSourceFactory = null;
+    }
+}
