@@ -283,6 +283,7 @@ public class MainActivity extends Activity {
                 setActiveMobileTab(MOBILE_TAB_SHORTS);
                 hideSuggestions();
                 hideKeyboard();
+                sectionTitle.setVisibility(View.VISIBLE);
                 showSubTabs(View.NO_ID, shortsSubTabs(), true);
                 loadVideos("youtube shorts trending bangla", getString(R.string.section_shorts));
             }
@@ -354,7 +355,8 @@ public class MainActivity extends Activity {
         setActiveMobileTab(MOBILE_TAB_HOME);
         hideSuggestions();
         hideKeyboard();
-        showSubTabs(View.NO_ID, homeSubTabs(), true);
+        sectionTitle.setVisibility(View.GONE);
+        hideSubTabs();
         loadVideos(null, getString(R.string.section_home));
     }
 
@@ -385,6 +387,7 @@ public class MainActivity extends Activity {
                         setActiveMobileTab(MOBILE_TAB_CATEGORIES);
                         hideSuggestions();
                         hideKeyboard();
+                        sectionTitle.setVisibility(View.VISIBLE);
                         SubTab[] tabs = tabSets[which];
                         showSubTabs(View.NO_ID, tabs, true);
                         loadVideos(tabs[0].query, titles[which]);
@@ -801,6 +804,7 @@ public class MainActivity extends Activity {
         hideSuggestions();
         hideKeyboard();
         loadingBar.setVisibility(View.GONE);
+        sectionTitle.setVisibility(View.VISIBLE);
         sectionTitle.setText(R.string.section_history);
 
         List<YouTubeRepository.VideoItem> history = HistoryRepository.getHistory(this);
@@ -852,10 +856,14 @@ public class MainActivity extends Activity {
 
             @Override
             public void afterTextChanged(Editable s) {
+                String current = s != null ? s.toString().trim() : "";
+                if (!isTvMode && btnClear != null) {
+                    btnClear.setTextColor(current.isEmpty() ? 0xFF888888 : 0xFFFFFFFF);
+                }
                 if (suppressSuggestionWatcher) {
                     return;
                 }
-                scheduleSuggestions(s != null ? s.toString().trim() : "");
+                scheduleSuggestions(current);
             }
         });
     }
@@ -1016,17 +1024,24 @@ public class MainActivity extends Activity {
         suppressSuggestionWatcher = true;
         searchInput.setText("");
         suppressSuggestionWatcher = false;
+        if (!isTvMode && btnClear != null) {
+            btnClear.setTextColor(0xFF888888);
+        }
         hideSuggestions();
         searchInput.requestFocus();
     }
 
     private void applySuggestionAndSearch(String suggestion) {
         setActiveNav(navSearch);
+        sectionTitle.setVisibility(View.VISIBLE);
         hideSubTabs();
         suppressSuggestionWatcher = true;
         searchInput.setText(suggestion);
         searchInput.setSelection(suggestion.length());
         suppressSuggestionWatcher = false;
+        if (!isTvMode && btnClear != null) {
+            btnClear.setTextColor(0xFFFFFFFF);
+        }
 
         hideSuggestions();
         hideKeyboard();
@@ -1045,6 +1060,7 @@ public class MainActivity extends Activity {
             return;
         }
         setActiveNav(navSearch);
+        sectionTitle.setVisibility(View.VISIBLE);
         hideSubTabs();
         hideKeyboard();
         loadVideos(query, getString(R.string.section_search, query));

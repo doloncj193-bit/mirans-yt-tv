@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "2.3.0",
+  "versionCode": 11,
+  "versionName": "2.3.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Mobile-only floating liquid-glass bottom navigation bar (Home, Shorts, Categories, Library, Profile). TV sidebar layout remains unchanged."
+  "notes": "Mobile UI polish: moved Clear button inside the Search bar and hid the Home header & sub-category tabs on the mobile Home feed for a cleaner view. TV version remains unchanged."
 }
