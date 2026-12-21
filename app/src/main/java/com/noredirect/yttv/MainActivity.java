@@ -1458,8 +1458,14 @@ public class MainActivity extends Activity {
 
     private void openInAppPlayer(YouTubeRepository.VideoItem item) {
         isOpeningPlayer = true;
-        if (!isTvMode && miniPlayerView != null) {
-            miniPlayerView.setPlayer(null);
+        if (!isTvMode) {
+            if (PlayerHolder.hasActiveSession() && item.url != null
+                    && !item.url.equals(PlayerHolder.getCurrentUrl())) {
+                PlayerHolder.pushPreviousVideo(PlayerHolder.getCurrentUrl(), PlayerHolder.getCurrentTitle());
+            }
+            if (miniPlayerView != null) {
+                miniPlayerView.setPlayer(null);
+            }
         }
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_VIDEO_URL, item.url);

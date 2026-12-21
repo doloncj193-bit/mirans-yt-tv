@@ -100,11 +100,13 @@ public class PlayerActivity extends Activity {
     private View mobileBottomBar;
     private View btnMobileBack;
     private NavIconView iconMobileBack;
+    private NavIconView iconMobilePrev;
+    private NavIconView iconMobileNext;
     private NavIconView iconVolMute;
     private Button btnFullscreen;
     private Button btnPlayPause;
-    private Button btnRewind;
-    private Button btnForward;
+    private View btnRewind;
+    private View btnForward;
     private Button btnVolDown;
     private View btnVolMute;
     private Button btnVolUp;
@@ -290,6 +292,14 @@ public class PlayerActivity extends Activity {
         if (iconMobileBack != null) {
             iconMobileBack.setIconType(NavIconView.ICON_BACK);
         }
+        iconMobilePrev = findViewById(R.id.icon_mobile_prev);
+        if (iconMobilePrev != null) {
+            iconMobilePrev.setIconType(NavIconView.ICON_PREV_TRACK);
+        }
+        iconMobileNext = findViewById(R.id.icon_mobile_next);
+        if (iconMobileNext != null) {
+            iconMobileNext.setIconType(NavIconView.ICON_NEXT_TRACK);
+        }
         iconVolMute = findViewById(R.id.icon_vol_mute);
         if (iconVolMute != null) {
             iconVolMute.setIconType(NavIconView.ICON_VOL_ON);
@@ -429,16 +439,24 @@ public class PlayerActivity extends Activity {
         btnRewind.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                seekRelative(-SEEK_STEP_MS);
-                scheduleAutoHide();
+                if (isTvMode) {
+                    seekRelative(-SEEK_STEP_MS);
+                    scheduleAutoHide();
+                } else {
+                    playPreviousVideo();
+                }
             }
         });
 
         btnForward.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                seekRelative(SEEK_STEP_MS);
-                scheduleAutoHide();
+                if (isTvMode) {
+                    seekRelative(SEEK_STEP_MS);
+                    scheduleAutoHide();
+                } else {
+                    playNextRelatedVideo();
+                }
             }
         });
 
@@ -473,30 +491,34 @@ public class PlayerActivity extends Activity {
             }
         });
 
-        btnNext.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                playNextRelatedVideo();
-            }
-        });
+        if (btnNext != null) {
+            btnNext.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    playNextRelatedVideo();
+                }
+            });
+        }
 
-        btnRelated.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-                if (!isTvMode && !isLandscape) {
-                    if (mobileRelatedList != null && mobileRelatedAdapter != null && mobileRelatedAdapter.getCount() > 0) {
-                        mobileRelatedList.smoothScrollToPosition(mobileRelatedList.getHeaderViewsCount());
-                        controlsOverlay.setVisibility(View.GONE);
-                        handler.removeCallbacks(hideOverlayRunnable);
+        if (btnRelated != null) {
+            btnRelated.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+                    if (!isTvMode && !isLandscape) {
+                        if (mobileRelatedList != null && mobileRelatedAdapter != null && mobileRelatedAdapter.getCount() > 0) {
+                            mobileRelatedList.smoothScrollToPosition(mobileRelatedList.getHeaderViewsCount());
+                            controlsOverlay.setVisibility(View.GONE);
+                            handler.removeCallbacks(hideOverlayRunnable);
+                        } else {
+                            showRelatedDialog();
+                        }
                     } else {
                         showRelatedDialog();
                     }
-                } else {
-                    showRelatedDialog();
                 }
-            }
-        });
+            });
+        }
 
         if (btnMobileBack != null) {
             btnMobileBack.setOnClickListener(new View.OnClickListener() {
@@ -671,8 +693,12 @@ public class PlayerActivity extends Activity {
             btnVolMute.setNextFocusDownId(firstRelatedCardId);
             btnVolUp.setNextFocusDownId(firstRelatedCardId);
             btnQuality.setNextFocusDownId(firstRelatedCardId);
-            btnNext.setNextFocusDownId(firstRelatedCardId);
-            btnRelated.setNextFocusDownId(firstRelatedCardId);
+            if (btnNext != null) {
+                btnNext.setNextFocusDownId(firstRelatedCardId);
+            }
+            if (btnRelated != null) {
+                btnRelated.setNextFocusDownId(firstRelatedCardId);
+            }
         }
         int stripVis = isTvMode ? View.VISIBLE : View.GONE;
         relatedStripLabel.setVisibility(stripVis);
@@ -931,6 +957,31 @@ public class PlayerActivity extends Activity {
                 .show();
     }
 
+    private void playPreviousVideo() {
+        String currentUrl = PlayerHolder.getCurrentUrl();
+        YouTubeRepository.VideoItem prev = PlayerHolder.popPreviousVideo(currentUrl);
+        if (prev == null) {
+            List<YouTubeRepository.VideoItem> history = HistoryRepository.getHistory(this);
+            for (YouTubeRepository.VideoItem item : history) {
+                if (item.url != null && !item.url.equals(currentUrl)) {
+                    prev = item;
+                    break;
+                }
+            }
+        }
+        if (prev != null) {
+            openVideoInternal(prev, false);
+            return;
+        }
+        if (player != null) {
+            player.seekTo(0L);
+            updateProgressUi();
+            showHud("Restarted");
+        } else {
+            Toast.makeText(this, "No previous video", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void playNextRelatedVideo() {
         if (currentVideo == null || currentVideo.relatedVideos == null || currentVideo.relatedVideos.isEmpty()) {
             Toast.makeText(this, R.string.no_next_video, Toast.LENGTH_SHORT).show();
@@ -940,13 +991,22 @@ public class PlayerActivity extends Activity {
     }
 
     private void openVideo(YouTubeRepository.VideoItem next) {
+        openVideoInternal(next, true);
+    }
+
+    private void openVideoInternal(YouTubeRepository.VideoItem next, boolean pushCurrentToBackStack) {
         HistoryRepository.recordWatch(this, next);
         isOpeningRelated = true;
-        if (!isTvMode && player != null) {
-            if (playerListener != null) {
-                player.removeListener(playerListener);
+        if (!isTvMode) {
+            if (pushCurrentToBackStack) {
+                PlayerHolder.pushPreviousVideo(PlayerHolder.getCurrentUrl(), PlayerHolder.getCurrentTitle());
             }
-            playerView.setPlayer(null);
+            if (player != null) {
+                if (playerListener != null) {
+                    player.removeListener(playerListener);
+                }
+                playerView.setPlayer(null);
+            }
         }
         Intent intent = new Intent(PlayerActivity.this, PlayerActivity.class);
         intent.putExtra(EXTRA_VIDEO_URL, next.url);

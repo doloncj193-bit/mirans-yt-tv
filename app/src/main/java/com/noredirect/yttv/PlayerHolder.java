@@ -3,6 +3,8 @@ package com.noredirect.yttv;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Build;
+import java.util.ArrayList;
+import java.util.List;
 
 import com.google.android.exoplayer2.C;
 import com.google.android.exoplayer2.DefaultLoadControl;
@@ -35,6 +37,7 @@ public final class PlayerHolder {
     private static int currentQualityIndex = 0;
     private static int volumePercent = 100;
     private static boolean minimized = false;
+    private static final List<YouTubeRepository.VideoItem> previousStack = new ArrayList<>();
 
     private PlayerHolder() {}
 
@@ -191,8 +194,37 @@ public final class PlayerHolder {
         }
     }
 
+    public static void pushPreviousVideo(String url, String title) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        if (!previousStack.isEmpty()) {
+            YouTubeRepository.VideoItem top = previousStack.get(previousStack.size() - 1);
+            if (url.equals(top.url)) {
+                return;
+            }
+        }
+        previousStack.add(new YouTubeRepository.VideoItem(
+                title != null ? title : "", "", url, null, 0, -1
+        ));
+        if (previousStack.size() > 25) {
+            previousStack.remove(0);
+        }
+    }
+
+    public static YouTubeRepository.VideoItem popPreviousVideo(String excludeUrl) {
+        while (!previousStack.isEmpty()) {
+            YouTubeRepository.VideoItem item = previousStack.remove(previousStack.size() - 1);
+            if (item.url != null && !item.url.equals(excludeUrl)) {
+                return item;
+            }
+        }
+        return null;
+    }
+
     public static synchronized void clearAndRelease() {
         minimized = false;
+        previousStack.clear();
         currentUrl = null;
         currentTitle = null;
         currentVideo = null;

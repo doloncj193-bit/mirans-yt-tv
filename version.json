@@ -1,6 +1,6 @@
 {
-  "versionCode": 34,
-  "versionName": "3.2.0",
+  "versionCode": 35,
+  "versionName": "3.2.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Added YouTube/MX-style fullscreen gestures on mobile: left-side vertical swipe for Brightness, right-side vertical swipe for Volume, left/right double-tap for -10s/+10s skip, and bottom horizontal swipe left-right/right-left to seek forward/back."
+  "notes": "Updated mobile player controls to match YouTube: replaced center 10s skip buttons with crisp Previous Video and Next Video buttons, and removed duplicate bottom Next & More videos buttons. TV player remains unchanged."
 }

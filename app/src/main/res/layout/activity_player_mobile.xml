@@ -122,7 +122,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Center Playback Circles: Rewind 10s | Play/Pause | Next -->
+        <!-- Center Playback Circles: Previous | Play/Pause | Next -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -130,17 +130,20 @@
             android:gravity="center"
             android:orientation="horizontal">
 
-            <Button
+            <FrameLayout
                 android:id="@+id/btn_rewind"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="@drawable/mobile_circle_btn_bg"
-                android:padding="0dp"
-                android:text="↺10"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:clickable="true"
+                android:focusable="true">
+
+                <com.noredirect.yttv.NavIconView
+                    android:id="@+id/icon_mobile_prev"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
 
             <Button
                 android:id="@+id/btn_play_pause"
@@ -155,17 +158,20 @@
                 android:textSize="22sp"
                 android:textStyle="bold" />
 
-            <Button
+            <FrameLayout
                 android:id="@+id/btn_forward"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="@drawable/mobile_circle_btn_bg"
-                android:padding="0dp"
-                android:text="10↻"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:clickable="true"
+                android:focusable="true">
+
+                <com.noredirect.yttv.NavIconView
+                    android:id="@+id/icon_mobile_next"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center" />
+            </FrameLayout>
         </LinearLayout>
 
         <!-- Bottom Scrim: Time + Vol/Fullscreen, Red SeekBar, Volume Pills & More Videos -->
@@ -244,7 +250,7 @@
                 android:progressDrawable="@drawable/yt_seekbar_progress"
                 android:thumb="@drawable/yt_seekbar_thumb" />
 
-            <!-- Bottom Row: Vol -, Vol +, Next, More Videos -->
+            <!-- Bottom Row: Vol -, Vol + -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -276,40 +282,6 @@
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
                     android:text="@string/btn_vol_up"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_next"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/mobile_pill_bg"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="@string/btn_next"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <Button
-                    android:id="@+id/btn_related"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:background="@drawable/mobile_pill_bg"
-                    android:minWidth="0dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="@string/btn_more_videos"
                     android:textAllCaps="false"
                     android:textColor="#FFFFFF"
                     android:textSize="11sp"

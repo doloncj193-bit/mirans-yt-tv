@@ -24,6 +24,8 @@ public class NavIconView extends View {
     public static final int ICON_BACK = 5;
     public static final int ICON_VOL_ON = 6;
     public static final int ICON_VOL_OFF = 7;
+    public static final int ICON_PREV_TRACK = 8;
+    public static final int ICON_NEXT_TRACK = 9;
 
     private static final int COLOR_ACTIVE = Color.parseColor("#FF2636");
     private static final int COLOR_INACTIVE = Color.parseColor("#F2F2F2");
@@ -118,6 +120,12 @@ public class NavIconView extends View {
                 break;
             case ICON_VOL_OFF:
                 drawVolume(canvas, true);
+                break;
+            case ICON_PREV_TRACK:
+                drawPrevTrack(canvas);
+                break;
+            case ICON_NEXT_TRACK:
+                drawNextTrack(canvas);
                 break;
             default:
                 break;
@@ -284,5 +292,31 @@ public class NavIconView extends View {
             rect.set(11.2f, 5.8f, 20.8f, 18.2f);
             canvas.drawArc(rect, -50f, 100f, false, strokePaint);
         }
+    }
+
+    private void drawPrevTrack(Canvas canvas) {
+        fillPaint.setColor(Color.WHITE);
+        rect.set(5.2f, 5.6f, 7.6f, 18.4f);
+        canvas.drawRoundRect(rect, 0.9f, 0.9f, fillPaint);
+
+        path.reset();
+        path.moveTo(18.6f, 5.8f);
+        path.lineTo(9.4f, 12f);
+        path.lineTo(18.6f, 18.2f);
+        path.close();
+        canvas.drawPath(path, fillPaint);
+    }
+
+    private void drawNextTrack(Canvas canvas) {
+        fillPaint.setColor(Color.WHITE);
+        path.reset();
+        path.moveTo(5.4f, 5.8f);
+        path.lineTo(14.6f, 12f);
+        path.lineTo(5.4f, 18.2f);
+        path.close();
+        canvas.drawPath(path, fillPaint);
+
+        rect.set(16.4f, 5.6f, 18.8f, 18.4f);
+        canvas.drawRoundRect(rect, 0.9f, 0.9f, fillPaint);
     }
 }
