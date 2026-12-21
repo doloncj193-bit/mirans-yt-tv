@@ -22,19 +22,26 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * Checks remote version.json for newer releases, shows a clean update popup,
- * downloads the APK with progress, and launches Android's installer.
+ * Checks remote version.json (with raw GitHub fallback to bypass stale CDN cache),
+ * downloads the APK reliably on slow TV Wi-Fi, handles Android 4.4 (API 19) file permissions,
+ * and launches Android's installer cleanly with clear error feedback.
  */
 public final class UpdateManager {
 
     public static final String VERSION_JSON_URL =
             "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/version.json";
+    private static final String RAW_VERSION_JSON_URL =
+            "https://raw.githubusercontent.com/doloncj193-bit/mirans-yt-tv/main/version.json";
+    private static final String RELEASE_APK_TEMPLATE =
+            "https://github.com/doloncj193-bit/mirans-yt-tv/releases/download/v%s/app-release.apk";
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -66,6 +73,22 @@ public final class UpdateManager {
         checkForUpdate(activity, false);
     }
 
+    private static JSONObject fetchVersionJson(OkHttpClient client, String baseUrl) throws Exception {
+        String url = baseUrl + (baseUrl.contains("?") ? "&" : "?") + "ts=" + System.currentTimeMillis();
+        Request req = new Request.Builder()
+                .url(url)
+                .header("Cache-Control", "no-cache, no-store")
+                .header("Pragma", "no-cache")
+                .build();
+        try (Response res = client.newCall(req).execute()) {
+            ResponseBody body = res.body();
+            if (!res.isSuccessful() || body == null) {
+                throw new IllegalStateException("HTTP " + res.code());
+            }
+            return new JSONObject(body.string());
+        }
+    }
+
     @SuppressWarnings("deprecation")
     public static void checkForUpdate(final Activity activity, final boolean silent) {
         if (!isConfigured()) {
@@ -90,38 +113,60 @@ public final class UpdateManager {
             @Override
             public void run() {
                 try {
-                    Request req = new Request.Builder()
-                            .url(VERSION_JSON_URL)
-                            .header("Cache-Control", "no-cache")
-                            .build();
-                    try (Response res = YtApp.getSharedHttpClient().newCall(req).execute()) {
-                        ResponseBody body = res.body();
-                        if (!res.isSuccessful() || body == null) {
-                            throw new IllegalStateException("HTTP " + res.code());
-                        }
-                        JSONObject json = new JSONObject(body.string());
-                        final int remoteCode = json.optInt("versionCode", 0);
-                        final String remoteName = json.optString("versionName", String.valueOf(remoteCode));
-                        final String apkUrl = json.optString("apkUrl", "");
-                        final String notes = json.optString("notes", "");
-
-                        MAIN.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (checkingDialog != null && checkingDialog.isShowing()) {
-                                    checkingDialog.dismiss();
-                                }
-                                if (activity.isFinishing()) {
-                                    return;
-                                }
-                                if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
-                                    promptInstallUpdate(activity, remoteName, notes, apkUrl);
-                                } else if (!silent) {
-                                    showUpToDatePopup(activity);
-                                }
-                            }
-                        });
+                    OkHttpClient client = YtApp.getSharedHttpClient();
+                    JSONObject json = null;
+                    Exception lastError = null;
+                    try {
+                        json = fetchVersionJson(client, VERSION_JSON_URL);
+                    } catch (Exception e) {
+                        lastError = e;
                     }
+
+                    // Fall back to raw main branch JSON if release latest alias failed or served a stale CDN copy.
+                    if (json == null || json.optInt("versionCode", 0) <= BuildConfig.VERSION_CODE) {
+                        try {
+                            JSONObject rawJson = fetchVersionJson(client, RAW_VERSION_JSON_URL);
+                            if (json == null || rawJson.optInt("versionCode", 0) > json.optInt("versionCode", 0)) {
+                                json = rawJson;
+                            }
+                        } catch (Exception e) {
+                            if (json == null) {
+                                lastError = e;
+                            }
+                        }
+                    }
+
+                    if (json == null) {
+                        throw lastError != null ? lastError : new IllegalStateException("No response");
+                    }
+
+                    final int remoteCode = json.optInt("versionCode", 0);
+                    final String remoteName = json.optString("versionName", String.valueOf(remoteCode));
+                    String candidateUrl = json.optString("apkUrl", "");
+                    if (remoteName != null && !remoteName.isEmpty()
+                            && candidateUrl.contains("/releases/latest/download/app-release.apk")) {
+                        // Use exact tag URL so CDN never serves an older APK right after publishing.
+                        candidateUrl = String.format(RELEASE_APK_TEMPLATE, remoteName);
+                    }
+                    final String apkUrl = candidateUrl;
+                    final String notes = json.optString("notes", "");
+
+                    MAIN.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (checkingDialog != null && checkingDialog.isShowing()) {
+                                checkingDialog.dismiss();
+                            }
+                            if (activity.isFinishing()) {
+                                return;
+                            }
+                            if (remoteCode > BuildConfig.VERSION_CODE && apkUrl.startsWith("http")) {
+                                promptInstallUpdate(activity, remoteName, notes, apkUrl);
+                            } else if (!silent) {
+                                showUpToDatePopup(activity);
+                            }
+                        }
+                    });
                 } catch (final Exception e) {
                     if (!silent) {
                         MAIN.post(new Runnable() {
@@ -131,16 +176,16 @@ public final class UpdateManager {
                                     checkingDialog.dismiss();
                                 }
                                 if (!activity.isFinishing()) {
+                                    String detail = e.getMessage() != null ? "\n\n(" + e.getMessage() + ")" : "";
                                     new AlertDialog.Builder(activity)
                                             .setTitle(R.string.update_menu_title)
-                                            .setMessage(R.string.update_check_network_error)
+                                            .setMessage(activity.getString(R.string.update_check_network_error) + detail)
                                             .setPositiveButton(android.R.string.ok, null)
                                             .show();
                                 }
                             }
                         });
                     } else {
-                        // Allow retry on next resume if startup check failed due to transient network delay.
                         lastAutoCheckAtMs = 0L;
                     }
                 }
@@ -207,6 +252,7 @@ public final class UpdateManager {
         progress.setMessage(activity.getString(R.string.please_wait));
         progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
         progress.setMax(100);
+        progress.setIndeterminate(true);
         progress.setCancelable(false);
         progress.show();
 
@@ -215,14 +261,34 @@ public final class UpdateManager {
             public void run() {
                 try {
                     final File targetFile = prepareApkDestination(activity);
-                    Request req = new Request.Builder().url(apkUrl).build();
-                    try (Response res = YtApp.getSharedHttpClient().newCall(req).execute()) {
+                    OkHttpClient dlClient = YtApp.getSharedHttpClient().newBuilder()
+                            .readTimeout(60, TimeUnit.SECONDS)
+                            .connectTimeout(30, TimeUnit.SECONDS)
+                            .build();
+
+                    Request req = new Request.Builder()
+                            .url(apkUrl)
+                            .header("Cache-Control", "no-cache")
+                            .build();
+
+                    try (Response res = dlClient.newCall(req).execute()) {
                         ResponseBody body = res.body();
                         if (!res.isSuccessful() || body == null) {
                             throw new IllegalStateException("HTTP " + res.code());
                         }
                         long totalBytes = body.contentLength();
-                        byte[] buf = new byte[8192];
+                        if (totalBytes > 0) {
+                            MAIN.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (progress.isShowing()) {
+                                        progress.setIndeterminate(false);
+                                    }
+                                }
+                            });
+                        }
+
+                        byte[] buf = new byte[16384];
                         long downloaded = 0;
                         int lastPct = -1;
 
@@ -239,7 +305,9 @@ public final class UpdateManager {
                                         MAIN.post(new Runnable() {
                                             @Override
                                             public void run() {
-                                                progress.setProgress(pct);
+                                                if (progress.isShowing()) {
+                                                    progress.setProgress(pct);
+                                                }
                                             }
                                         });
                                     }
@@ -248,8 +316,21 @@ public final class UpdateManager {
                             out.flush();
                         }
 
-                        if (!targetFile.exists() || targetFile.length() == 0) {
-                            throw new IllegalStateException("Downloaded APK is empty");
+                        if (!targetFile.exists() || targetFile.length() < 100_000L) {
+                            throw new IllegalStateException("Downloaded APK is incomplete");
+                        }
+
+                        // Ensure Android 4.4 - 6.0 PackageInstaller UID can read the file cleanly.
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                            File parent = targetFile.getParentFile();
+                            if (parent != null) {
+                                //noinspection ResultOfMethodCallIgnored
+                                parent.setExecutable(true, false);
+                                //noinspection ResultOfMethodCallIgnored
+                                parent.setReadable(true, false);
+                            }
+                            //noinspection ResultOfMethodCallIgnored
+                            targetFile.setReadable(true, false);
                         }
 
                         MAIN.post(new Runnable() {
@@ -259,7 +340,7 @@ public final class UpdateManager {
                                     progress.dismiss();
                                 }
                                 if (!activity.isFinishing()) {
-                                    launchInstaller(activity, targetFile);
+                                    launchInstaller(activity, targetFile, apkUrl);
                                 }
                             }
                         });
@@ -273,7 +354,7 @@ public final class UpdateManager {
                             }
                             if (!activity.isFinishing()) {
                                 String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                                Toast.makeText(activity, activity.getString(R.string.update_download_failed, err), Toast.LENGTH_LONG).show();
+                                showInstallFallbackDialog(activity, "Download failed: " + err, apkUrl);
                             }
                         }
                     });
@@ -286,18 +367,30 @@ public final class UpdateManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             File extCache = context.getExternalCacheDir();
             if (extCache != null) {
-                File old = new File(extCache, "mirans-yt-update.apk");
-                if (old.exists()) {
+                if (!extCache.exists()) {
                     //noinspection ResultOfMethodCallIgnored
-                    old.delete();
+                    extCache.mkdirs();
                 }
-                return old;
+                if (extCache.exists() && extCache.canWrite()) {
+                    File old = new File(extCache, "mirans-yt-update.apk");
+                    if (old.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        old.delete();
+                    }
+                    return old;
+                }
             }
         }
         File dir = new File(context.getCacheDir(), "updates");
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.setExecutable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            dir.setReadable(true, false);
         }
         File file = new File(dir, "mirans-yt-update.apk");
         if (file.exists()) {
@@ -307,7 +400,7 @@ public final class UpdateManager {
         return file;
     }
 
-    private static void launchInstaller(final Activity activity, final File apkFile) {
+    private static void launchInstaller(final Activity activity, final File apkFile, final String apkUrl) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !activity.getPackageManager().canRequestPackageInstalls()) {
             new AlertDialog.Builder(activity)
@@ -316,11 +409,15 @@ public final class UpdateManager {
                     .setPositiveButton(R.string.btn_open_settings, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
-                            Intent settingsIntent = new Intent(
-                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                    Uri.parse("package:" + activity.getPackageName())
-                            );
-                            activity.startActivity(settingsIntent);
+                            try {
+                                Intent settingsIntent = new Intent(
+                                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + activity.getPackageName())
+                                );
+                                activity.startActivity(settingsIntent);
+                            } catch (Exception ignored) {
+                                Toast.makeText(activity, R.string.install_permission_msg, Toast.LENGTH_LONG).show();
+                            }
                         }
                     })
                     .setNegativeButton(android.R.string.cancel, null)
@@ -328,21 +425,50 @@ public final class UpdateManager {
             return;
         }
 
-        Uri apkUri;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            apkUri = FileProvider.getUriForFile(
-                    activity,
-                    activity.getPackageName() + ".fileprovider",
-                    apkFile
-            );
-        } else {
-            apkUri = Uri.fromFile(apkFile);
-        }
+        try {
+            Uri apkUri;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                apkUri = FileProvider.getUriForFile(
+                        activity,
+                        activity.getPackageName() + ".fileprovider",
+                        apkFile
+                );
+            } else {
+                apkUri = Uri.fromFile(apkFile);
+            }
 
-        Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        activity.startActivity(intent);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            showInstallFallbackDialog(
+                    activity,
+                    "Could not open TV installer (" + err + ").\n\nPlease make sure 'Unknown sources' is enabled in TV Settings > Security.",
+                    apkUrl
+            );
+        }
+    }
+
+    private static void showInstallFallbackDialog(final Activity activity, String message, final String apkUrl) {
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.update_menu_title)
+                .setMessage(message)
+                .setPositiveButton("Open in Browser", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        try {
+                            Intent browser = new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl));
+                            browser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            activity.startActivity(browser);
+                        } catch (Exception ignored) {
+                            Toast.makeText(activity, "Download URL: " + apkUrl, Toast.LENGTH_LONG).show();
+                        }
+                    }
+                })
+                .setNegativeButton(android.R.string.ok, null)
+                .show();
     }
 }
