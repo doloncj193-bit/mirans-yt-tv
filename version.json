@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "2.4.0",
+  "versionCode": 16,
+  "versionName": "2.4.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Full-screen YouTube-style Shorts player: tapping Shorts now opens a vertical Short directly with smooth swipe up/down scrolling, pre-loading, auto-loop, quality picker, mute toggle, and category switcher."
+  "notes": "Refined mobile bottom nav into clearer iOS-style Liquid Glass: lighter blur, sheer translucent tint, saturation boost, subtle lens refraction zoom, crisp specular edge highlights, and legible text shadows."
 }
