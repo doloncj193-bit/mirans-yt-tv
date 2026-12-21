@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Miran\'s YT</string>
+    <string name="yt_brand">Miran\'s YT</string>
+    <string name="splash_credit">Developed By Minhaj</string>
+    <string name="btn_search">Search</string>
+    <string name="btn_clear">Clear</string>
+    <string name="search_hint">Search</string>
+
+    <string name="section_home">Home • Trending</string>
+    <string name="section_search">Search: %1$s</string>
+    <string name="section_history">Watch History</string>
+    <string name="history_empty">No videos watched yet.</string>
+
+    <string name="loading_trending">Loading videos...</string>
+    <string name="loading_search">Loading videos...</string>
+    <string name="no_results">No videos found.</string>
+    <string name="load_error">Failed to load: %1$s</string>
+
+    <string name="btn_play">▶ Play</string>
+    <string name="btn_pause">❚❚ Pause</string>
+    <string name="btn_rewind">« 10s</string>
+    <string name="btn_forward">10s »</string>
+    <string name="btn_vol_down">Vol -</string>
+    <string name="btn_vol_up">Vol +</string>
+    <string name="btn_mute">Mute</string>
+    <string name="btn_unmute">Unmute</string>
+    <string name="hud_vol_pct">Volume: %1$d%%</string>
+    <string name="hud_vol_muted">Muted</string>
+    <string name="btn_next">Next ⏭</string>
+    <string name="btn_related">More</string>
+    <string name="btn_fullscreen">⛶</string>
+    <string name="btn_exit_fullscreen">❐</string>
+    <string name="up_next_label">Up Next</string>
+    <string name="quality_default">Quality</string>
+    <string name="quality_label">⚙ %1$s</string>
+    <string name="choose_quality">Select Video Quality</string>
+    <string name="related_videos">Up Next / Related Videos</string>
+    <string name="no_related">No related videos available</string>
+    <string name="no_next_video">No next video available</string>
+    <string name="back_again_exit">Press BACK again to exit</string>
+    <string name="invalid_video">Invalid video URL</string>
+    <string name="stream_load_error">Cannot load video: %1$s</string>
+    <string name="no_playable_streams">No playable video streams found</string>
+    <string name="quality_fallback">%1$s unavailable, trying %2$s</string>
+    <string name="quality_fallback_detail">%1$s failed (%2$s), trying %3$s</string>
+    <string name="playback_error">Playback error: %1$s</string>
+
+    <string name="update_menu_title">App Update</string>
+    <string name="checking_updates">Checking for updates...</string>
+    <string name="up_to_date_popup">Current version: v%1$s (Build %2$d)\n\nNo new update available. You are already on the latest version.</string>
+    <string name="update_check_network_error">Could not check for updates right now. Please check your internet connection.</string>
+    <string name="update_available_title">New Update Available</string>
+    <string name="update_available_msg">Current: v%1$s\nNew version: v%2$s\n\nDownload and install update now?</string>
+    <string name="update_available_notes">Current: v%1$s\nNew version: v%2$s\n\n%3$s</string>
+    <string name="btn_update_now">Update Now</string>
+    <string name="btn_later">Later</string>
+    <string name="downloading_update">Downloading Update</string>
+    <string name="please_wait">Downloading APK, please wait...</string>
+    <string name="update_download_failed">Download failed: %1$s</string>
+    <string name="install_permission_title">Permission Required</string>
+    <string name="install_permission_msg">Please allow \"Install unknown apps\" for Miran\'s YT in Settings, then tap Update again.</string>
+    <string name="btn_open_settings">Open Settings</string>
+</resources>

@@ -1,0 +1,906 @@
+package com.noredirect.yttv;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.AbsListView;
+import android.widget.AdapterView;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.GridView;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * YouTube TV-style main screen with collapsible left sidebar rail,
+ * tab-style sub-categories, live search suggestions, infinite grid scrolling,
+ * and local Watch History.
+ */
+public class MainActivity extends Activity {
+
+    private static final long SUGGESTION_DEBOUNCE_MS = 300L;
+    private static final int MAX_SUGGESTIONS = 8;
+    private static final int SIDEBAR_COLLAPSED_DP = 62;
+    private static final int SIDEBAR_EXPANDED_DP = 186;
+
+    private ScrollView sidebarScroll;
+    private TextView sidebarBrandText;
+    private Button navSearch;
+    private Button navHome;
+    private Button navMovies;
+    private Button navDrama;
+    private Button navSongs;
+    private Button navCartoons;
+    private Button navSports;
+    private Button navNews;
+    private Button navHistory;
+    private Button navUpdate;
+    private Button activeNavButton;
+
+    private EditText searchInput;
+    private Button btnClear;
+    private Button btnSearch;
+    private HorizontalScrollView suggestionsScroll;
+    private LinearLayout suggestionsContainer;
+    private TextView sectionTitle;
+    private HorizontalScrollView subtabsScroll;
+    private LinearLayout subtabsContainer;
+    private Button activeSubTabButton;
+    private GridView videoGrid;
+    private ProgressBar loadingBar;
+    private TextView statusText;
+
+    private VideoAdapter adapter;
+    private YouTubeRepository.FeedSession activeSession;
+    private boolean isLoadingMore = false;
+    private boolean isSidebarExpanded = false;
+    private int activeRequestId = 0;
+    private int activeSuggestionId = 0;
+    private boolean suppressSuggestionWatcher = false;
+    private boolean backExitPending = false;
+
+    private final ExecutorService feedExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService suggestionExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingSuggestionRunnable;
+    private final Runnable resetBackExit = new Runnable() {
+        @Override
+        public void run() {
+            backExitPending = false;
+        }
+    };
+
+    private static class NavEntry {
+        final Button button;
+        final String icon;
+        final String fullLabel;
+
+        NavEntry(Button button, String icon, String fullLabel) {
+            this.button = button;
+            this.icon = icon;
+            this.fullLabel = fullLabel;
+        }
+    }
+
+    private static class SubTab {
+        final String label;
+        final String query;
+        final boolean isClearHistory;
+
+        SubTab(String label, String query) {
+            this(label, query, false);
+        }
+
+        SubTab(String label, String query, boolean isClearHistory) {
+            this.label = label;
+            this.query = query;
+            this.isClearHistory = isClearHistory;
+        }
+    }
+
+    private NavEntry[] navEntries;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        bindViews();
+        adapter = new VideoAdapter(this);
+        videoGrid.setAdapter(adapter);
+
+        setupSidebar();
+        setupSearchAndSuggestions();
+        setupGridScrollAndClicks();
+
+        selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+        UpdateManager.checkSilentlyOnStartup(this);
+    }
+
+    private void bindViews() {
+        sidebarScroll = findViewById(R.id.sidebar_scroll);
+        sidebarBrandText = findViewById(R.id.sidebar_brand_text);
+        navSearch = findViewById(R.id.nav_search);
+        navHome = findViewById(R.id.nav_home);
+        navMovies = findViewById(R.id.nav_movies);
+        navDrama = findViewById(R.id.nav_drama);
+        navSongs = findViewById(R.id.nav_songs);
+        navCartoons = findViewById(R.id.nav_cartoons);
+        navSports = findViewById(R.id.nav_sports);
+        navNews = findViewById(R.id.nav_news);
+        navHistory = findViewById(R.id.nav_history);
+        navUpdate = findViewById(R.id.nav_update);
+
+        searchInput = findViewById(R.id.search_input);
+        btnClear = findViewById(R.id.btn_clear);
+        btnSearch = findViewById(R.id.btn_search);
+        suggestionsScroll = findViewById(R.id.suggestions_scroll);
+        suggestionsContainer = findViewById(R.id.suggestions_container);
+        sectionTitle = findViewById(R.id.section_title);
+        subtabsScroll = findViewById(R.id.subtabs_scroll);
+        subtabsContainer = findViewById(R.id.subtabs_container);
+        videoGrid = findViewById(R.id.video_grid);
+        loadingBar = findViewById(R.id.loading_bar);
+        statusText = findViewById(R.id.status_text);
+    }
+
+    private void setupSidebar() {
+        navEntries = new NavEntry[]{
+                new NavEntry(navSearch, "🔍", "🔍   Search"),
+                new NavEntry(navHome, "🏠", "🏠   Home"),
+                new NavEntry(navMovies, "🎬", "🎬   Movies"),
+                new NavEntry(navDrama, "🎭", "🎭   Drama"),
+                new NavEntry(navSongs, "🎵", "🎵   Songs"),
+                new NavEntry(navCartoons, "📺", "📺   Cartoons"),
+                new NavEntry(navSports, "⚽", "⚽   Sports"),
+                new NavEntry(navNews, "📰", "📰   News"),
+                new NavEntry(navHistory, "🕒", "🕒   History"),
+                new NavEntry(navUpdate, "🔄", "🔄   Update")
+        };
+
+        View.OnFocusChangeListener sidebarFocusListener = new View.OnFocusChangeListener() {
+            @Override
+            public void onFocusChange(View v, boolean hasFocus) {
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        setSidebarExpanded(anySidebarHasFocus());
+                    }
+                });
+            }
+        };
+        for (NavEntry entry : navEntries) {
+            entry.button.setOnFocusChangeListener(sidebarFocusListener);
+        }
+
+        navSearch.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setActiveNav(navSearch);
+                searchInput.requestFocus();
+                showKeyboard();
+            }
+        });
+
+        navHome.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+            }
+        });
+
+        bindCategoryNav(navMovies, "Movies", moviesSubTabs());
+        bindCategoryNav(navDrama, "Drama", dramaSubTabs());
+        bindCategoryNav(navSongs, "Songs", songsSubTabs());
+        bindCategoryNav(navCartoons, "Cartoons", cartoonsSubTabs());
+        bindCategoryNav(navSports, "Sports", sportsSubTabs());
+        bindCategoryNav(navNews, "News", newsSubTabs());
+
+        navHistory.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setActiveNav(navHistory);
+                showSubTabs(navHistory.getId(), historySubTabs(), false);
+                showWatchHistory();
+            }
+        });
+
+        navUpdate.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                UpdateManager.showUpdateMenuDialog(MainActivity.this);
+            }
+        });
+
+        setSidebarExpanded(false);
+    }
+
+    private void bindCategoryNav(final Button btn, final String title, final SubTab[] tabs) {
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                selectCategory(btn, title, tabs, true);
+            }
+        });
+    }
+
+    private void selectCategory(Button navBtn, String title, SubTab[] tabs, boolean loadFirstTab) {
+        setActiveNav(navBtn);
+        hideSuggestions();
+        hideKeyboard();
+        showSubTabs(navBtn.getId(), tabs, true);
+        if (loadFirstTab && tabs.length > 0) {
+            loadVideos(tabs[0].query, title);
+        }
+    }
+
+    private SubTab[] homeSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", null),
+                new SubTab("Bangladeshi", "bangladesh trending videos"),
+                new SubTab("Kolkata Bangla", "kolkata bangla trending videos"),
+                new SubTab("Viral", "viral trending videos"),
+                new SubTab("Comedy", "bangla funny comedy"),
+                new SubTab("Tech", "tech review bangla"),
+                new SubTab("Podcast", "bangla podcast")
+        };
+    }
+
+    private SubTab[] moviesSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "full movie hd"),
+                new SubTab("Bangladeshi", "bangladeshi full movie hd"),
+                new SubTab("Kolkata Bangla", "kolkata bangla full movie hd"),
+                new SubTab("Hindi", "hindi dubbed full movie hd"),
+                new SubTab("South Indian", "south indian hindi dubbed full movie"),
+                new SubTab("Action", "action full movie hindi"),
+                new SubTab("Hollywood", "hollywood full movie english")
+        };
+    }
+
+    private SubTab[] dramaSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "bangla natok drama"),
+                new SubTab("Bangladeshi", "bangladeshi natok 2025 2026"),
+                new SubTab("Kolkata Bangla", "kolkata bengali serial drama"),
+                new SubTab("Pakistani", "pakistani drama episode"),
+                new SubTab("Romantic", "romantic bangla natok"),
+                new SubTab("Comedy", "comedy bangla natok"),
+                new SubTab("Telefilm", "bangla telefilm")
+        };
+    }
+
+    private SubTab[] songsSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "songs music video"),
+                new SubTab("Bangladeshi", "bangladeshi new bangla song"),
+                new SubTab("Kolkata Bangla", "kolkata bengali new song"),
+                new SubTab("Hindi", "hindi new songs"),
+                new SubTab("Lofi / Chill", "lofi chill songs"),
+                new SubTab("Islamic", "islamic gojol nasheed"),
+                new SubTab("Coke Studio", "coke studio bangla")
+        };
+    }
+
+    private SubTab[] cartoonsSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "kids cartoon"),
+                new SubTab("Bangladeshi", "bangladeshi bangla cartoon"),
+                new SubTab("Kolkata Bangla", "kolkata bengali cartoon golpo"),
+                new SubTab("Meena", "meena cartoon bangla"),
+                new SubTab("Tom & Jerry", "tom and jerry cartoon"),
+                new SubTab("Motu Patlu", "motu patlu hindi"),
+                new SubTab("Rhymes", "kids learning rhymes")
+        };
+    }
+
+    private SubTab[] sportsSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "cricket football highlights"),
+                new SubTab("Cricket", "cricket match highlights"),
+                new SubTab("Bangladesh", "bangladesh cricket highlights"),
+                new SubTab("Football", "football match highlights"),
+                new SubTab("IPL / BPL", "bpl ipl cricket highlights"),
+                new SubTab("Live", "live cricket match today")
+        };
+    }
+
+    private SubTab[] newsSubTabs() {
+        return new SubTab[]{
+                new SubTab("All", "bangla live news"),
+                new SubTab("Live TV", "bangla news channel live"),
+                new SubTab("Somoy TV", "somoy tv news"),
+                new SubTab("Jamuna TV", "jamuna tv news"),
+                new SubTab("Channel 24", "channel 24 bangla news"),
+                new SubTab("World", "bbc al jazeera live news")
+        };
+    }
+
+    private SubTab[] historySubTabs() {
+        return new SubTab[]{
+                new SubTab("Watched", null),
+                new SubTab("Clear History", null, true)
+        };
+    }
+
+    private void showSubTabs(int leftFocusNavId, SubTab[] tabs, final boolean isCategoryFeed) {
+        subtabsContainer.removeAllViews();
+        activeSubTabButton = null;
+        if (tabs == null || tabs.length == 0) {
+            hideSubTabs();
+            return;
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(14 * density);
+        int heightPx = Math.round(34 * density);
+        int marginEnd = Math.round(8 * density);
+
+        int firstTabId = View.NO_ID;
+        for (int i = 0; i < tabs.length; i++) {
+            final SubTab tab = tabs[i];
+            final Button tabBtn = new Button(this);
+            int tabId = View.generateViewId();
+            tabBtn.setId(tabId);
+            if (i == 0) {
+                firstTabId = tabId;
+            }
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    heightPx
+            );
+            lp.setMargins(0, 0, marginEnd, 0);
+            tabBtn.setLayoutParams(lp);
+            tabBtn.setBackgroundResource(R.drawable.btn_tv_bg);
+            tabBtn.setTextColor(getResources().getColorStateList(R.color.btn_tv_text));
+            tabBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tabBtn.setAllCaps(false);
+            tabBtn.setPadding(padH, 0, padH, 0);
+            tabBtn.setMinimumWidth(0);
+            tabBtn.setMinWidth(0);
+            tabBtn.setMinimumHeight(0);
+            tabBtn.setMinHeight(0);
+            tabBtn.setFocusable(true);
+            tabBtn.setNextFocusUpId(R.id.search_input);
+            tabBtn.setNextFocusDownId(R.id.video_grid);
+            if (i == 0) {
+                tabBtn.setNextFocusLeftId(leftFocusNavId);
+            }
+            tabBtn.setText(tab.label);
+
+            if (i == 0) {
+                setActiveSubTab(tabBtn);
+            }
+
+            tabBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (tab.isClearHistory) {
+                        HistoryRepository.clearHistory(MainActivity.this);
+                        showWatchHistory();
+                        Toast.makeText(MainActivity.this, "Watch history cleared", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    setActiveSubTab(tabBtn);
+                    if (isCategoryFeed) {
+                        String baseTitle = sectionTitle.getText().toString();
+                        int dotIdx = baseTitle.indexOf(" • ");
+                        if (dotIdx > 0 && !baseTitle.startsWith("Home")) {
+                            baseTitle = baseTitle.substring(0, dotIdx);
+                        } else if (baseTitle.startsWith("Home")) {
+                            baseTitle = "Home";
+                        }
+                        String fullTitle = "All".equals(tab.label) && !"Home".equals(baseTitle)
+                                ? baseTitle
+                                : baseTitle + " • " + tab.label;
+                        loadVideos(tab.query, fullTitle);
+                    } else {
+                        showWatchHistory();
+                    }
+                }
+            });
+
+            subtabsContainer.addView(tabBtn);
+        }
+
+        if (firstTabId != View.NO_ID) {
+            updateDownFocusTargets(firstTabId);
+        }
+        subtabsScroll.scrollTo(0, 0);
+        subtabsScroll.setVisibility(View.VISIBLE);
+    }
+
+    private void hideSubTabs() {
+        subtabsScroll.setVisibility(View.GONE);
+        subtabsContainer.removeAllViews();
+        activeSubTabButton = null;
+        updateDownFocusTargets(R.id.video_grid);
+        videoGrid.setNextFocusUpId(R.id.search_input);
+    }
+
+    private void setActiveSubTab(Button btn) {
+        if (activeSubTabButton != null) {
+            activeSubTabButton.setSelected(false);
+        }
+        activeSubTabButton = btn;
+        if (activeSubTabButton != null) {
+            activeSubTabButton.setSelected(true);
+            videoGrid.setNextFocusUpId(activeSubTabButton.getId());
+            updateDownFocusTargets(activeSubTabButton.getId());
+        }
+    }
+
+    private void updateDownFocusTargets(int targetId) {
+        if (suggestionsScroll.getVisibility() != View.VISIBLE) {
+            searchInput.setNextFocusDownId(targetId);
+            btnClear.setNextFocusDownId(targetId);
+            btnSearch.setNextFocusDownId(targetId);
+        }
+    }
+
+    private boolean anySidebarHasFocus() {
+        for (NavEntry entry : navEntries) {
+            if (entry.button.hasFocus()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void setSidebarExpanded(boolean expanded) {
+        if (isSidebarExpanded == expanded && sidebarBrandText.getVisibility() == (expanded ? View.VISIBLE : View.GONE)) {
+            return;
+        }
+        isSidebarExpanded = expanded;
+        float density = getResources().getDisplayMetrics().density;
+        int widthPx = Math.round((expanded ? SIDEBAR_EXPANDED_DP : SIDEBAR_COLLAPSED_DP) * density);
+
+        ViewGroup.LayoutParams lp = sidebarScroll.getLayoutParams();
+        if (lp.width != widthPx) {
+            lp.width = widthPx;
+            sidebarScroll.setLayoutParams(lp);
+        }
+        sidebarBrandText.setVisibility(expanded ? View.VISIBLE : View.GONE);
+
+        for (NavEntry entry : navEntries) {
+            entry.button.setText(expanded ? entry.fullLabel : entry.icon);
+        }
+    }
+
+    private void setActiveNav(Button btn) {
+        if (activeNavButton != null) {
+            activeNavButton.setSelected(false);
+        }
+        activeNavButton = btn;
+        if (activeNavButton != null) {
+            activeNavButton.setSelected(true);
+            videoGrid.setNextFocusLeftId(activeNavButton.getId());
+        }
+    }
+
+    private void showWatchHistory() {
+        activeRequestId++;
+        activeSession = null;
+        isLoadingMore = false;
+        hideSuggestions();
+        hideKeyboard();
+        loadingBar.setVisibility(View.GONE);
+        sectionTitle.setText(R.string.section_history);
+
+        List<YouTubeRepository.VideoItem> history = HistoryRepository.getHistory(this);
+        adapter.setItems(history);
+        if (history.isEmpty()) {
+            statusText.setVisibility(View.VISIBLE);
+            statusText.setText(R.string.history_empty);
+        } else {
+            statusText.setVisibility(View.GONE);
+            videoGrid.setSelection(0);
+            videoGrid.requestFocus();
+        }
+    }
+
+    private void setupSearchAndSuggestions() {
+        btnClear.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearSearchBox();
+            }
+        });
+
+        btnSearch.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                runSearch();
+            }
+        });
+
+        searchInput.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_UP)) {
+                    runSearch();
+                    return true;
+                }
+                return false;
+            }
+        });
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (suppressSuggestionWatcher) {
+                    return;
+                }
+                scheduleSuggestions(s != null ? s.toString().trim() : "");
+            }
+        });
+    }
+
+    private void setupGridScrollAndClicks() {
+        videoGrid.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            @Override
+            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                YouTubeRepository.VideoItem item = adapter.getItem(position);
+                if (item != null && item.url != null) {
+                    HistoryRepository.recordWatch(MainActivity.this, item);
+                    openInAppPlayer(item);
+                }
+            }
+        });
+
+        videoGrid.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int scrollState) {}
+
+            @Override
+            public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
+                if (totalItemCount > 0 && (firstVisibleItem + visibleItemCount) >= totalItemCount - 4) {
+                    loadMoreVideos();
+                }
+            }
+        });
+    }
+
+    private void scheduleSuggestions(final String query) {
+        if (pendingSuggestionRunnable != null) {
+            mainHandler.removeCallbacks(pendingSuggestionRunnable);
+        }
+        if (query.length() < 2) {
+            hideSuggestions();
+            return;
+        }
+
+        final int suggestionReqId = ++activeSuggestionId;
+        pendingSuggestionRunnable = new Runnable() {
+            @Override
+            public void run() {
+                suggestionExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            final List<String> suggestions = YouTubeRepository.fetchSuggestions(query);
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (suggestionReqId != activeSuggestionId || isFinishing()) {
+                                        return;
+                                    }
+                                    showSuggestions(suggestions);
+                                }
+                            });
+                        } catch (Exception ignored) {
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (suggestionReqId == activeSuggestionId) {
+                                        hideSuggestions();
+                                    }
+                                }
+                            });
+                        }
+                    }
+                });
+            }
+        };
+        mainHandler.postDelayed(pendingSuggestionRunnable, SUGGESTION_DEBOUNCE_MS);
+    }
+
+    private void showSuggestions(List<String> suggestions) {
+        suggestionsContainer.removeAllViews();
+        if (suggestions == null || suggestions.isEmpty()) {
+            hideSuggestions();
+            return;
+        }
+
+        int count = Math.min(MAX_SUGGESTIONS, suggestions.size());
+        float density = getResources().getDisplayMetrics().density;
+        int padH = Math.round(14 * density);
+        int heightPx = Math.round(34 * density);
+        int marginEnd = Math.round(8 * density);
+
+        int downTarget = activeSubTabButton != null ? activeSubTabButton.getId() : R.id.video_grid;
+        int firstId = View.NO_ID;
+        for (int i = 0; i < count; i++) {
+            final String text = suggestions.get(i);
+            Button chip = new Button(this);
+            int chipId = View.generateViewId();
+            chip.setId(chipId);
+            if (i == 0) {
+                firstId = chipId;
+            }
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    heightPx
+            );
+            lp.setMargins(0, 0, marginEnd, 0);
+            chip.setLayoutParams(lp);
+            chip.setBackgroundResource(R.drawable.suggestion_chip_bg);
+            chip.setTextColor(0xFFFFFFFF);
+            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            chip.setAllCaps(false);
+            chip.setPadding(padH, 0, padH, 0);
+            chip.setMinimumWidth(0);
+            chip.setMinWidth(0);
+            chip.setMinimumHeight(0);
+            chip.setMinHeight(0);
+            chip.setFocusable(true);
+            chip.setNextFocusUpId(R.id.search_input);
+            chip.setNextFocusDownId(downTarget);
+            chip.setText(text);
+
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    applySuggestionAndSearch(text);
+                }
+            });
+
+            suggestionsContainer.addView(chip);
+        }
+
+        if (firstId != View.NO_ID) {
+            searchInput.setNextFocusDownId(firstId);
+            btnClear.setNextFocusDownId(firstId);
+            btnSearch.setNextFocusDownId(firstId);
+        }
+        suggestionsScroll.scrollTo(0, 0);
+        suggestionsScroll.setVisibility(View.VISIBLE);
+    }
+
+    private void hideSuggestions() {
+        suggestionsScroll.setVisibility(View.GONE);
+        suggestionsContainer.removeAllViews();
+        int downTarget = activeSubTabButton != null ? activeSubTabButton.getId() : R.id.video_grid;
+        searchInput.setNextFocusDownId(downTarget);
+        btnClear.setNextFocusDownId(downTarget);
+        btnSearch.setNextFocusDownId(downTarget);
+    }
+
+    private void clearSearchBox() {
+        if (pendingSuggestionRunnable != null) {
+            mainHandler.removeCallbacks(pendingSuggestionRunnable);
+        }
+        activeSuggestionId++;
+        suppressSuggestionWatcher = true;
+        searchInput.setText("");
+        suppressSuggestionWatcher = false;
+        hideSuggestions();
+        searchInput.requestFocus();
+    }
+
+    private void applySuggestionAndSearch(String suggestion) {
+        setActiveNav(navSearch);
+        hideSubTabs();
+        suppressSuggestionWatcher = true;
+        searchInput.setText(suggestion);
+        searchInput.setSelection(suggestion.length());
+        suppressSuggestionWatcher = false;
+
+        hideSuggestions();
+        hideKeyboard();
+        loadVideos(suggestion, getString(R.string.section_search, suggestion));
+    }
+
+    private void runSearch() {
+        hideSuggestions();
+        String query = searchInput.getText().toString().trim();
+        if (query.isEmpty()) {
+            selectCategory(navHome, getString(R.string.section_home), homeSubTabs(), true);
+            return;
+        }
+        setActiveNav(navSearch);
+        hideSubTabs();
+        hideKeyboard();
+        loadVideos(query, getString(R.string.section_search, query));
+    }
+
+    private void loadVideos(final String searchQuery, final String titleText) {
+        final int requestId = ++activeRequestId;
+        activeSession = null;
+        isLoadingMore = false;
+        sectionTitle.setText(titleText);
+        loadingBar.setVisibility(View.VISIBLE);
+        statusText.setVisibility(View.VISIBLE);
+        statusText.setText(searchQuery == null ? R.string.loading_trending : R.string.loading_search);
+
+        feedExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final YouTubeRepository.FeedSession session = new YouTubeRepository.FeedSession(searchQuery);
+                    final List<YouTubeRepository.VideoItem> items = session.loadInitialBatch();
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (requestId != activeRequestId || isFinishing()) {
+                                return;
+                            }
+                            activeSession = session;
+                            loadingBar.setVisibility(View.GONE);
+                            adapter.setItems(items);
+                            if (items.isEmpty()) {
+                                statusText.setVisibility(View.VISIBLE);
+                                statusText.setText(R.string.no_results);
+                            } else {
+                                statusText.setVisibility(View.GONE);
+                                videoGrid.setSelection(0);
+                                videoGrid.requestFocus();
+                            }
+                        }
+                    });
+                } catch (final Exception e) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (requestId != activeRequestId || isFinishing()) {
+                                return;
+                            }
+                            loadingBar.setVisibility(View.GONE);
+                            statusText.setVisibility(View.VISIBLE);
+                            String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+                            statusText.setText(getString(R.string.load_error, msg));
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void loadMoreVideos() {
+        final YouTubeRepository.FeedSession session = activeSession;
+        if (session == null || isLoadingMore || !session.hasMore()) {
+            return;
+        }
+        final int requestId = activeRequestId;
+        isLoadingMore = true;
+        loadingBar.setVisibility(View.VISIBLE);
+
+        feedExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final List<YouTubeRepository.VideoItem> more = session.loadNextPage();
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (requestId != activeRequestId || isFinishing()) {
+                                return;
+                            }
+                            isLoadingMore = false;
+                            loadingBar.setVisibility(View.GONE);
+                            adapter.addItems(more);
+                        }
+                    });
+                } catch (Exception ignored) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (requestId == activeRequestId) {
+                                isLoadingMore = false;
+                                loadingBar.setVisibility(View.GONE);
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void openInAppPlayer(YouTubeRepository.VideoItem item) {
+        Intent intent = new Intent(this, PlayerActivity.class);
+        intent.putExtra(PlayerActivity.EXTRA_VIDEO_URL, item.url);
+        intent.putExtra(PlayerActivity.EXTRA_VIDEO_TITLE, item.title);
+        startActivity(intent);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            int keyCode = event.getKeyCode();
+            if (keyCode == KeyEvent.KEYCODE_SEARCH) {
+                setActiveNav(navSearch);
+                searchInput.requestFocus();
+                showKeyboard();
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO) {
+                View target = activeNavButton != null ? activeNavButton : navHome;
+                target.requestFocus();
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (suggestionsScroll.getVisibility() == View.VISIBLE) {
+            hideSuggestions();
+            return;
+        }
+        if (!anySidebarHasFocus()) {
+            View target = activeNavButton != null ? activeNavButton : navHome;
+            target.requestFocus();
+            return;
+        }
+        if (backExitPending) {
+            super.onBackPressed();
+            return;
+        }
+        backExitPending = true;
+        Toast.makeText(this, R.string.back_again_exit, Toast.LENGTH_SHORT).show();
+        mainHandler.removeCallbacks(resetBackExit);
+        mainHandler.postDelayed(resetBackExit, 2500);
+    }
+
+    private void showKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && searchInput != null) {
+            imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && searchInput != null) {
+            imm.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
+        feedExecutor.shutdownNow();
+        suggestionExecutor.shutdownNow();
+        super.onDestroy();
+    }
+}
