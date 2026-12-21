@@ -13,30 +13,19 @@
         android:orientation="vertical"
         android:padding="24dp">
 
-        <TextView
-            android:layout_width="112dp"
-            android:layout_height="76dp"
-            android:background="@drawable/splash_logo_bg"
-            android:gravity="center"
-            android:text="▶"
-            android:textColor="#FFFFFF"
-            android:textSize="34sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
+        <ImageView
+            android:layout_width="250dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="@string/app_name"
-            android:textColor="#FFFFFF"
-            android:textSize="28sp"
-            android:textStyle="bold" />
+            android:adjustViewBounds="true"
+            android:contentDescription="@string/app_name"
+            android:scaleType="fitCenter"
+            android:src="@drawable/zuzu_logo" />
 
         <View
-            android:layout_width="72dp"
+            android:layout_width="86dp"
             android:layout_height="3dp"
-            android:layout_marginTop="14dp"
-            android:background="#FF0000" />
+            android:layout_marginTop="16dp"
+            android:background="#FF2636" />
 
         <TextView
             android:layout_width="wrap_content"

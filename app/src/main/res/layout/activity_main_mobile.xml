@@ -22,15 +22,12 @@
             android:paddingEnd="12dp"
             android:paddingBottom="10dp">
 
-            <TextView
-                android:layout_width="28dp"
-                android:layout_height="20dp"
-                android:background="#FF0000"
-                android:gravity="center"
-                android:text="▶"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+            <ImageView
+                android:layout_width="86dp"
+                android:layout_height="24dp"
+                android:contentDescription="@string/app_name"
+                android:scaleType="fitCenter"
+                android:src="@drawable/zuzu_logo" />
 
             <LinearLayout
                 android:layout_width="0dp"

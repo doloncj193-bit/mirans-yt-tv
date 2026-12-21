@@ -64,7 +64,8 @@ public class MainActivity extends Activity {
 
     // TV sidebar views
     private ScrollView sidebarScroll;
-    private TextView sidebarBrandText;
+    private View sidebarBrandMark;
+    private View sidebarBrandText;
     private Button navSearch;
     private Button navHome;
     private Button navMovies;
@@ -265,6 +266,7 @@ public class MainActivity extends Activity {
     private void bindViews() {
         if (isTvMode) {
             sidebarScroll = findViewById(R.id.sidebar_scroll);
+            sidebarBrandMark = findViewById(R.id.sidebar_brand_mark);
             sidebarBrandText = findViewById(R.id.sidebar_brand_text);
             navSearch = findViewById(R.id.nav_search);
             navHome = findViewById(R.id.nav_home);
@@ -1044,6 +1046,9 @@ public class MainActivity extends Activity {
         if (lp.width != widthPx) {
             lp.width = widthPx;
             sidebarScroll.setLayoutParams(lp);
+        }
+        if (sidebarBrandMark != null) {
+            sidebarBrandMark.setVisibility(expanded ? View.GONE : View.VISIBLE);
         }
         sidebarBrandText.setVisibility(expanded ? View.VISIBLE : View.GONE);
 

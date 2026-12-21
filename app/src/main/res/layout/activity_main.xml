@@ -30,29 +30,25 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="8dp"
-                android:paddingEnd="6dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:paddingBottom="18dp">
 
-                <TextView
-                    android:layout_width="28dp"
-                    android:layout_height="20dp"
-                    android:background="#FF0000"
-                    android:gravity="center"
-                    android:text="▶"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                <ImageView
+                    android:id="@+id/sidebar_brand_mark"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:contentDescription="@string/app_name"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/zuzu_mark" />
 
-                <TextView
+                <ImageView
                     android:id="@+id/sidebar_brand_text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:text="@string/yt_brand"
-                    android:textColor="#FFFFFF"
-                    android:textSize="17sp"
-                    android:textStyle="bold"
+                    android:layout_width="136dp"
+                    android:layout_height="30dp"
+                    android:contentDescription="@string/app_name"
+                    android:scaleType="fitStart"
+                    android:src="@drawable/zuzu_logo"
                     android:visibility="gone" />
             </LinearLayout>
 
