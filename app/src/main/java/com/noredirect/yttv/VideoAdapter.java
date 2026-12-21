@@ -18,10 +18,16 @@ import java.util.Locale;
 public class VideoAdapter extends BaseAdapter {
 
     private final LayoutInflater inflater;
+    private final int itemLayoutRes;
     private final List<YouTubeRepository.VideoItem> items = new ArrayList<>();
 
     public VideoAdapter(Context context) {
+        this(context, R.layout.item_video);
+    }
+
+    public VideoAdapter(Context context, int itemLayoutRes) {
         this.inflater = LayoutInflater.from(context);
+        this.itemLayoutRes = itemLayoutRes;
     }
 
     public void setItems(List<YouTubeRepository.VideoItem> newItems) {
@@ -58,7 +64,7 @@ public class VideoAdapter extends BaseAdapter {
     public View getView(int position, View convertView, ViewGroup parent) {
         ViewHolder holder;
         if (convertView == null) {
-            convertView = inflater.inflate(R.layout.item_video, parent, false);
+            convertView = inflater.inflate(itemLayoutRes, parent, false);
             holder = new ViewHolder(convertView);
             convertView.setTag(holder);
         } else {

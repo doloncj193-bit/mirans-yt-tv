@@ -1,9 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="#0F0F0F"
+    android:orientation="vertical">
+
+    <!-- Pinned 16:9 Player in portrait, MATCH_PARENT fullscreen in landscape -->
+    <FrameLayout
+        android:id="@+id/mobile_player_container"
+        android:layout_width="match_parent"
+        android:layout_height="220dp"
+        android:background="#000000">
 
     <com.google.android.exoplayer2.ui.PlayerView
         android:id="@+id/player_view"
@@ -330,5 +338,27 @@
             </HorizontalScrollView>
         </LinearLayout>
     </FrameLayout>
+    </FrameLayout>
 
-</FrameLayout>
+    <!-- Scrollable YouTube-style Up Next Feed below the 16:9 video (portrait only) -->
+    <LinearLayout
+        android:id="@+id/mobile_watch_feed"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#0F0F0F"
+        android:orientation="vertical">
+
+        <ListView
+            android:id="@+id/mobile_related_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0F0F0F"
+            android:cacheColorHint="#0F0F0F"
+            android:clipToPadding="false"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:paddingBottom="16dp" />
+    </LinearLayout>
+
+</LinearLayout>

@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "2.4.2",
+  "versionCode": 18,
+  "versionName": "2.5.0",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Replaced Shorts top-bar Back and Mute glyph/emoji icons with crisp, perfectly centered custom vector icons (works cleanly on Android 4.4 through Android 15+)."
+  "notes": "YouTube-style mobile watch screen: pinned 16:9 video player on top (keeping all current player controls) with a full-width vertical Up Next related video feed below. Rotating to landscape expands cleanly to fullscreen; TV player remains unchanged."
 }

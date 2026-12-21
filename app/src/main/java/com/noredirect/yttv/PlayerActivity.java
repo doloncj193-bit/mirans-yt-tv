@@ -18,11 +18,14 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -90,6 +93,12 @@ public class PlayerActivity extends Activity {
     private TextView relatedStripLabel;
     private HorizontalScrollView relatedScroll;
     private LinearLayout relatedContainer;
+    private View mobilePlayerContainer;
+    private View mobileWatchFeed;
+    private ListView mobileRelatedList;
+    private TextView watchTitle;
+    private TextView watchChannel;
+    private VideoAdapter mobileRelatedAdapter;
 
     private AudioManager audioManager;
     private int volumePercent = 100;
@@ -161,6 +170,9 @@ public class PlayerActivity extends Activity {
         String initialTitle = getIntent().getStringExtra(EXTRA_VIDEO_TITLE);
         if (initialTitle != null) {
             txtTitle.setText(initialTitle);
+            if (watchTitle != null) {
+                watchTitle.setText(initialTitle);
+            }
         }
 
         if (videoUrl == null || videoUrl.isEmpty()) {
@@ -197,6 +209,26 @@ public class PlayerActivity extends Activity {
         relatedStripLabel = findViewById(R.id.related_strip_label);
         relatedScroll = findViewById(R.id.related_scroll);
         relatedContainer = findViewById(R.id.related_container);
+        mobilePlayerContainer = findViewById(R.id.mobile_player_container);
+        mobileWatchFeed = findViewById(R.id.mobile_watch_feed);
+        mobileRelatedList = findViewById(R.id.mobile_related_list);
+        if (!isTvMode && mobileRelatedList != null) {
+            View header = LayoutInflater.from(this).inflate(R.layout.header_watch_info, mobileRelatedList, false);
+            watchTitle = header.findViewById(R.id.watch_video_title);
+            watchChannel = header.findViewById(R.id.watch_video_channel);
+            mobileRelatedList.addHeaderView(header, null, false);
+            mobileRelatedAdapter = new VideoAdapter(this, R.layout.item_watch_video);
+            mobileRelatedList.setAdapter(mobileRelatedAdapter);
+            mobileRelatedList.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+                @Override
+                public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+                    int idx = position - mobileRelatedList.getHeaderViewsCount();
+                    if (idx >= 0 && idx < mobileRelatedAdapter.getCount()) {
+                        openVideo(mobileRelatedAdapter.getItem(idx));
+                    }
+                }
+            });
+        }
         seekBar.setKeyProgressIncrement(25);
     }
 
@@ -325,7 +357,13 @@ public class PlayerActivity extends Activity {
             public void onClick(View v) {
                 boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
                 if (!isTvMode && !isLandscape) {
-                    toggleMobileRelatedStrip();
+                    if (mobileRelatedList != null && mobileRelatedAdapter != null && mobileRelatedAdapter.getCount() > 0) {
+                        mobileRelatedList.smoothScrollToPosition(mobileRelatedList.getHeaderViewsCount());
+                        controlsOverlay.setVisibility(View.GONE);
+                        handler.removeCallbacks(hideOverlayRunnable);
+                    } else {
+                        showRelatedDialog();
+                    }
                 } else {
                     showRelatedDialog();
                 }
@@ -430,6 +468,12 @@ public class PlayerActivity extends Activity {
         currentVideo = video;
         txtTitle.setText(video.title != null ? video.title : "");
         txtSubtitle.setText(video.uploader != null ? video.uploader : "");
+        if (watchTitle != null) {
+            watchTitle.setText(video.title != null ? video.title : "");
+        }
+        if (watchChannel != null) {
+            watchChannel.setText(video.uploader != null ? video.uploader : "");
+        }
         populateRelatedStrip(video.relatedVideos);
 
         int preferredHeight = prefs.getInt(KEY_PREFERRED_HEIGHT, DEFAULT_PREFERRED_HEIGHT);
@@ -439,6 +483,12 @@ public class PlayerActivity extends Activity {
     }
 
     private void populateRelatedStrip(List<YouTubeRepository.VideoItem> related) {
+        if (mobileRelatedAdapter != null) {
+            mobileRelatedAdapter.setItems(related);
+            if (mobileRelatedList != null) {
+                mobileRelatedList.setSelection(0);
+            }
+        }
         relatedContainer.removeAllViews();
         firstRelatedCardId = View.NO_ID;
         if (related == null || related.isEmpty()) {
@@ -751,22 +801,60 @@ public class PlayerActivity extends Activity {
             return;
         }
         boolean isLandscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        if (isLandscape) {
-            relatedStripLabel.setVisibility(View.GONE);
-            relatedScroll.setVisibility(View.GONE);
-        }
         float density = getResources().getDisplayMetrics().density;
+        int screenWidth = getResources().getDisplayMetrics().widthPixels;
+
+        if (mobilePlayerContainer != null) {
+            ViewGroup.LayoutParams lp = mobilePlayerContainer.getLayoutParams();
+            if (lp != null) {
+                int targetH = isLandscape
+                        ? ViewGroup.LayoutParams.MATCH_PARENT
+                        : Math.round(screenWidth * 9f / 16f);
+                if (lp.height != targetH) {
+                    lp.height = targetH;
+                    mobilePlayerContainer.setLayoutParams(lp);
+                }
+            }
+        }
+        if (mobileWatchFeed != null) {
+            mobileWatchFeed.setVisibility(isLandscape ? View.GONE : View.VISIBLE);
+        }
+        // In portrait, title & channel live right below the video so keep top overlay clean.
+        txtTitle.setVisibility(isLandscape ? View.VISIBLE : View.INVISIBLE);
+        txtSubtitle.setVisibility(isLandscape ? View.VISIBLE : View.GONE);
+
+        relatedStripLabel.setVisibility(View.GONE);
+        relatedScroll.setVisibility(View.GONE);
+
+        int playSize = Math.round((isLandscape ? 64 : 50) * density);
+        int skipSize = Math.round((isLandscape ? 48 : 40) * density);
+        setSquareSize(btnPlayPause, playSize);
+        setSquareSize(btnRewind, skipSize);
+        setSquareSize(btnForward, skipSize);
+
         if (mobileTopBar != null) {
             int padH = Math.round(12 * density);
-            int padTop = Math.round((isLandscape ? 8 : 12) * density);
-            int padBottom = Math.round((isLandscape ? 8 : 18) * density);
+            int padTop = Math.round((isLandscape ? 8 : 6) * density);
+            int padBottom = Math.round((isLandscape ? 8 : 8) * density);
             mobileTopBar.setPadding(padH, padTop, padH, padBottom);
         }
         if (mobileBottomBar != null) {
             int padH = Math.round(14 * density);
-            int padTop = Math.round((isLandscape ? 8 : 18) * density);
-            int padBottom = Math.round((isLandscape ? 6 : 8) * density);
+            int padTop = Math.round((isLandscape ? 8 : 6) * density);
+            int padBottom = Math.round((isLandscape ? 6 : 4) * density);
             mobileBottomBar.setPadding(padH, padTop, padH, padBottom);
+        }
+    }
+
+    private void setSquareSize(View view, int sizePx) {
+        if (view == null) {
+            return;
+        }
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (lp != null && (lp.width != sizePx || lp.height != sizePx)) {
+            lp.width = sizePx;
+            lp.height = sizePx;
+            view.setLayoutParams(lp);
         }
     }
 
@@ -967,7 +1055,11 @@ public class PlayerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (controlsOverlay.getVisibility() == View.VISIBLE) {
+        if (!isTvMode && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            return;
+        }
+        if (isTvMode && controlsOverlay.getVisibility() == View.VISIBLE) {
             controlsOverlay.setVisibility(View.GONE);
             handler.removeCallbacks(hideOverlayRunnable);
             return;
@@ -988,6 +1080,10 @@ public class PlayerActivity extends Activity {
 
     @SuppressWarnings("deprecation")
     private void setImmersiveUi() {
+        if (!isTvMode && getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            return;
+        }
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
