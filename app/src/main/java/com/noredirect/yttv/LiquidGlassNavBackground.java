@@ -117,34 +117,26 @@ public class LiquidGlassNavBackground extends View {
         clipPath.reset();
         clipPath.addRoundRect(pillRect, radius, radius, Path.Direction.CW);
 
-        // Sheer crystal tint (very light, never muddy black).
-        tintPaint.setShader(new LinearGradient(
-                0f, 0f, 0f, h,
-                new int[]{
-                        Color.argb(46, 255, 255, 255),
-                        Color.argb(26, 24, 24, 30),
-                        Color.argb(58, 12, 12, 18)
-                },
-                new float[]{0f, 0.34f, 1f},
-                Shader.TileMode.CLAMP
-        ));
+        // 20% pure black glass tint (alpha 51 / 255 = 20%).
+        tintPaint.setShader(null);
+        tintPaint.setColor(Color.argb(51, 0, 0, 0));
 
-        // Subtle diagonal optical sheen across the glass surface.
+        // Very subtle diagonal optical sheen so the glass keeps its 20% black tint.
         diagSheenPaint.setShader(new LinearGradient(
                 0f, 0f, w * 0.65f, h * 0.9f,
                 new int[]{
-                        Color.argb(42, 255, 255, 255),
-                        Color.argb(8, 255, 255, 255),
+                        Color.argb(18, 255, 255, 255),
+                        Color.argb(4, 255, 255, 255),
                         Color.argb(0, 255, 255, 255)
                 },
-                new float[]{0f, 0.42f, 1f},
+                new float[]{0f, 0.40f, 1f},
                 Shader.TileMode.CLAMP
         ));
 
-        // Soft corner specular glints like bent light inside thick glass.
+        // Faint corner specular glint like bent light inside thick glass.
         cornerGlowPaint.setShader(new RadialGradient(
                 w * 0.22f, -h * 0.25f, w * 0.48f,
-                Color.argb(52, 255, 255, 255),
+                Color.argb(22, 255, 255, 255),
                 Color.argb(0, 255, 255, 255),
                 Shader.TileMode.CLAMP
         ));
@@ -221,7 +213,7 @@ public class LiquidGlassNavBackground extends View {
         if (snapshot != null) {
             canvas.drawBitmap(snapshot, null, srcDestRect, bitmapPaint);
         } else {
-            canvas.drawColor(Color.argb(64, 24, 24, 30));
+            canvas.drawColor(Color.argb(51, 0, 0, 0));
         }
 
         // Sheer optical tint + diagonal light sheen + top-left corner glint.
