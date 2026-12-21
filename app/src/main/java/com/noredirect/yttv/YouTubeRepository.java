@@ -319,23 +319,25 @@ public final class YouTubeRepository {
     }
 
     private static int getCodecRank(VideoStream vs) {
+        int fpsBonus = (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.LOLLIPOP
+                && vs.getFps() > 0 && vs.getFps() <= 30) ? 5 : 0;
         String codec = vs.getCodec();
         if (codec != null) {
             String lower = codec.toLowerCase();
             if (lower.startsWith("avc") || lower.contains("h264")) {
-                return 30; // H.264: universal hardware decoder support on Android 4.4+ TVs & phones
+                return 30 + fpsBonus; // H.264: universal hardware decoder support on Android 4.4+ TVs & phones
             }
             if (lower.startsWith("vp9") || lower.startsWith("vp09") || lower.startsWith("vp8")) {
-                return 20; // VP9/VP8: supported on most phones & newer TVs
+                return 20 + fpsBonus; // VP9/VP8: supported on most phones & newer TVs
             }
             if (lower.startsWith("av01")) {
                 return 5; // AV1: rarely supported in hardware on older TVs/phones
             }
         }
         if (vs.getFormat() == MediaFormat.WEBM) {
-            return 15;
+            return 15 + fpsBonus;
         }
-        return vs.getFormat() == MediaFormat.MPEG_4 ? 10 : 1;
+        return (vs.getFormat() == MediaFormat.MPEG_4 ? 10 : 1) + fpsBonus;
     }
 
     private static String safeCodec(VideoStream vs) {

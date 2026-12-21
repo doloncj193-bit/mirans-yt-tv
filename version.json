@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "2.2.4",
+  "versionCode": 9,
+  "versionName": "2.2.5",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Keep mobile player navigation compact in landscape mode without suggested videos covering the screen."
+  "notes": "Fixed video stuttering/buffering with 2MB chunked Range streaming (6x faster CDN speed) and tuned playback buffer."
 }

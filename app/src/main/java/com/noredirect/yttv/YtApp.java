@@ -63,6 +63,7 @@ public class YtApp extends MultiDexApplication {
 
         return new OkHttpClient.Builder()
                 .dns(ipv4PreferredDns)
+                .retryOnConnectionFailure(true)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .connectTimeout(25, TimeUnit.SECONDS)
                 .followRedirects(true)

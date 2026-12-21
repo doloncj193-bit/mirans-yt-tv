@@ -11,6 +11,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -27,6 +28,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.android.exoplayer2.DefaultLoadControl;
 import com.google.android.exoplayer2.DefaultRenderersFactory;
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.MediaItem;
@@ -207,7 +209,20 @@ public class PlayerActivity extends Activity {
 
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setEnableDecoderFallback(true);
-        player = new ExoPlayer.Builder(this, renderersFactory).build();
+
+        boolean lowRam = isTvMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP;
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                        lowRam ? 15_000 : 20_000,
+                        lowRam ? 25_000 : 40_000,
+                        1_500,
+                        2_500
+                )
+                .build();
+
+        player = new ExoPlayer.Builder(this, renderersFactory)
+                .setLoadControl(loadControl)
+                .build();
         playerView.setPlayer(player);
 
         player.addListener(new Player.Listener() {

@@ -22,10 +22,12 @@ import okhttp3.Response;
 import okhttp3.ResponseBody;
 
 /**
- * Lightweight ExoPlayer DataSource backed by OkHttp 3.12 + Conscrypt TLS.
- * Sends a matching User-Agent only when appropriate and surfaces exact HTTP status codes.
+ * ExoPlayer DataSource backed by OkHttp 3.12 + Conscrypt TLS that transparently
+ * fetches 2 MB Range chunks so YouTube CDN does not throttle long single streams.
  */
 public class OkHttpExoDataSource extends BaseDataSource {
+
+    private static final long CHUNK_SIZE_BYTES = 2L * 1024L * 1024L;
 
     public static class Factory implements DataSource.Factory {
         private final OkHttpClient client;
@@ -52,8 +54,11 @@ public class OkHttpExoDataSource extends BaseDataSource {
     @Nullable
     private InputStream responseStream;
     private boolean opened;
-    private long bytesToRead;
-    private long bytesRead;
+    private long currentOffset;
+    private long requestedLength;
+    private long totalBytesRead;
+    private long chunkRemaining;
+    private long totalEntityLength = C.LENGTH_UNSET;
 
     public OkHttpExoDataSource(OkHttpClient client, String webUserAgent) {
         super(true);
@@ -64,23 +69,69 @@ public class OkHttpExoDataSource extends BaseDataSource {
     @Override
     public long open(DataSpec dataSpec) throws IOException {
         this.dataSpec = dataSpec;
-        this.bytesRead = 0;
-        transferInitializing(dataSpec);
+        this.currentOffset = dataSpec.position;
+        this.requestedLength = dataSpec.length;
+        this.totalBytesRead = 0;
+        this.chunkRemaining = 0;
+        this.totalEntityLength = C.LENGTH_UNSET;
 
+        transferInitializing(dataSpec);
+        if (!openNextChunk()) {
+            opened = true;
+            transferStarted(dataSpec);
+            return 0;
+        }
+        opened = true;
+        transferStarted(dataSpec);
+
+        if (requestedLength != C.LENGTH_UNSET) {
+            return requestedLength;
+        }
+        if (totalEntityLength != C.LENGTH_UNSET) {
+            return Math.max(0L, totalEntityLength - dataSpec.position);
+        }
+        return C.LENGTH_UNSET;
+    }
+
+    private boolean openNextChunk() throws IOException {
+        closeConnectionQuietly();
+
+        if (dataSpec == null) {
+            return false;
+        }
+        if (requestedLength != C.LENGTH_UNSET && totalBytesRead >= requestedLength) {
+            return false;
+        }
+        if (totalEntityLength != C.LENGTH_UNSET && currentOffset >= totalEntityLength) {
+            return false;
+        }
+
+        long chunkLen = CHUNK_SIZE_BYTES;
+        if (requestedLength != C.LENGTH_UNSET) {
+            chunkLen = Math.min(chunkLen, requestedLength - totalBytesRead);
+        }
+        if (totalEntityLength != C.LENGTH_UNSET) {
+            chunkLen = Math.min(chunkLen, totalEntityLength - currentOffset);
+        }
+        if (chunkLen <= 0) {
+            return false;
+        }
+
+        long rangeEnd = currentOffset + chunkLen - 1;
         String url = dataSpec.uri.toString();
         Request.Builder builder = new Request.Builder()
                 .url(url)
-                .header("User-Agent", resolveUserAgentForUrl(url, webUserAgent));
-
-        if (dataSpec.position > 0 || dataSpec.length != C.LENGTH_UNSET) {
-            String range = dataSpec.length != C.LENGTH_UNSET
-                    ? "bytes=" + dataSpec.position + "-" + (dataSpec.position + dataSpec.length - 1)
-                    : "bytes=" + dataSpec.position + "-";
-            builder.header("Range", range);
-        }
+                .header("User-Agent", resolveUserAgentForUrl(url, webUserAgent))
+                .header("Range", "bytes=" + currentOffset + "-" + rangeEnd);
 
         response = client.newCall(builder.build()).execute();
         int code = response.code();
+        if (code == 416) {
+            // Reached end of entity cleanly.
+            closeConnectionQuietly();
+            return false;
+        }
+
         ResponseBody body = response.body();
         if (!response.isSuccessful() || body == null) {
             Map<String, List<String>> headers = response.headers() != null
@@ -98,17 +149,38 @@ public class OkHttpExoDataSource extends BaseDataSource {
             );
         }
 
-        responseStream = body.byteStream();
-        long contentLength = body.contentLength();
-        if (dataSpec.length != C.LENGTH_UNSET) {
-            bytesToRead = dataSpec.length;
-        } else {
-            bytesToRead = contentLength != -1 ? contentLength : C.LENGTH_UNSET;
+        if (totalEntityLength == C.LENGTH_UNSET) {
+            long parsedTotal = parseTotalFromContentRange(response.header("Content-Range"));
+            if (parsedTotal > 0) {
+                totalEntityLength = parsedTotal;
+            } else if (code == 200 && body.contentLength() > 0 && currentOffset == 0) {
+                totalEntityLength = body.contentLength();
+            }
         }
 
-        opened = true;
-        transferStarted(dataSpec);
-        return bytesToRead;
+        responseStream = body.byteStream();
+        long bodyLen = body.contentLength();
+        chunkRemaining = bodyLen > 0 ? bodyLen : chunkLen;
+        return true;
+    }
+
+    private static long parseTotalFromContentRange(@Nullable String contentRange) {
+        if (contentRange == null) {
+            return C.LENGTH_UNSET;
+        }
+        int slash = contentRange.lastIndexOf('/');
+        if (slash < 0 || slash + 1 >= contentRange.length()) {
+            return C.LENGTH_UNSET;
+        }
+        String totalPart = contentRange.substring(slash + 1).trim();
+        if ("*".equals(totalPart)) {
+            return C.LENGTH_UNSET;
+        }
+        try {
+            return Long.parseLong(totalPart);
+        } catch (NumberFormatException e) {
+            return C.LENGTH_UNSET;
+        }
     }
 
     @Override
@@ -116,23 +188,41 @@ public class OkHttpExoDataSource extends BaseDataSource {
         if (readLength == 0) {
             return 0;
         }
-        if (responseStream == null) {
+        if (requestedLength != C.LENGTH_UNSET && totalBytesRead >= requestedLength) {
             return C.RESULT_END_OF_INPUT;
         }
-        if (bytesToRead != C.LENGTH_UNSET) {
-            long remaining = bytesToRead - bytesRead;
-            if (remaining <= 0) {
+
+        while (true) {
+            if (responseStream == null || chunkRemaining <= 0) {
+                if (!openNextChunk()) {
+                    return C.RESULT_END_OF_INPUT;
+                }
+            }
+
+            int toRead = (int) Math.min(readLength, chunkRemaining);
+            if (requestedLength != C.LENGTH_UNSET) {
+                toRead = (int) Math.min(toRead, requestedLength - totalBytesRead);
+            }
+            if (toRead <= 0) {
                 return C.RESULT_END_OF_INPUT;
             }
-            readLength = (int) Math.min(readLength, remaining);
+
+            int read = responseStream.read(buffer, offset, toRead);
+            if (read == -1) {
+                chunkRemaining = 0;
+                closeConnectionQuietly();
+                if (totalEntityLength != C.LENGTH_UNSET && currentOffset < totalEntityLength) {
+                    continue;
+                }
+                return C.RESULT_END_OF_INPUT;
+            }
+
+            currentOffset += read;
+            totalBytesRead += read;
+            chunkRemaining -= read;
+            bytesTransferred(read);
+            return read;
         }
-        int read = responseStream.read(buffer, offset, readLength);
-        if (read == -1) {
-            return C.RESULT_END_OF_INPUT;
-        }
-        bytesRead += read;
-        bytesTransferred(read);
-        return read;
     }
 
     @Nullable
