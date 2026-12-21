@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     private Button navNews;
     private Button navHistory;
     private Button navUpdate;
+    private Button navExit;
     private Button activeNavButton;
 
     // Mobile floating liquid-glass bottom nav views
@@ -275,6 +276,7 @@ public class MainActivity extends Activity {
             navNews = findViewById(R.id.nav_news);
             navHistory = findViewById(R.id.nav_history);
             navUpdate = findViewById(R.id.nav_update);
+            navExit = findViewById(R.id.nav_exit);
         } else {
             mobileBottomNav = findViewById(R.id.mobile_bottom_nav);
             glassNavBg = findViewById(R.id.glass_nav_bg);
@@ -680,7 +682,8 @@ public class MainActivity extends Activity {
                 new NavEntry(navSports, "⚽", "⚽   Sports"),
                 new NavEntry(navNews, "📰", "📰   News"),
                 new NavEntry(navHistory, "🕒", "🕒   History"),
-                new NavEntry(navUpdate, "🔄", "🔄   Update")
+                new NavEntry(navUpdate, "🔄", "🔄   Update"),
+                new NavEntry(navExit, "✖", "✖   Exit")
         };
 
         View.OnFocusChangeListener sidebarFocusListener = new View.OnFocusChangeListener() {
@@ -737,7 +740,31 @@ public class MainActivity extends Activity {
             }
         });
 
+        navExit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showExitConfirmDialog();
+            }
+        });
+
         setSidebarExpanded(false);
+    }
+
+    private void showExitConfirmDialog() {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Exit " + getString(R.string.app_name) + "?")
+                .setMessage("Are you sure you want to exit the app?")
+                .setPositiveButton("Exit", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        PlaybackService.stop(MainActivity.this);
+                        PlayerHolder.clearAndRelease();
+                        finishAffinity();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+        dialog.show();
     }
 
     private void bindCategoryNav(final Button btn, final String title, final SubTab[] tabs) {

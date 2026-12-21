@@ -165,9 +165,31 @@
                 android:layout_width="match_parent"
                 android:layout_height="42dp"
                 android:layout_marginTop="4dp"
+                android:nextFocusDown="@id/nav_exit"
                 android:nextFocusRight="@id/video_grid"
                 android:nextFocusUp="@id/nav_history"
                 android:text="🔄" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="6dp"
+                android:background="#2A2A2A" />
+
+            <Button
+                android:id="@+id/nav_exit"
+                style="@style/YtSidebarButton"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:nextFocusRight="@id/video_grid"
+                android:nextFocusUp="@id/nav_update"
+                android:text="✖" />
         </LinearLayout>
     </ScrollView>
 

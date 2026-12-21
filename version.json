@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "2.7.0",
+  "versionCode": 23,
+  "versionName": "2.7.1",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Added Background Play (screen-off & app-switch audio playback) with a persistent Play/Pause/Close notification and toggle in Profile (enabled by default on mobile). TV version remains unchanged."
+  "notes": "Added an Exit button at the bottom-left of the TV sidebar with D-pad remote support and exit confirmation dialog. Mobile version remains unchanged."
 }
