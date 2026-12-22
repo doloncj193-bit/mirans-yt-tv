@@ -42,9 +42,11 @@ public final class YouTubeRepository {
 
     private static final int INITIAL_TARGET_VIDEOS = 36;
     private static final int MAX_INITIAL_PAGES = 3;
+    private static final String DEFAULT_HOME_FALLBACK_QUERY = "bangla trending videos today";
     private static final String INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
     private static final String WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
+    private static volatile boolean trendingKioskUnavailable = false;
 
     private YouTubeRepository() {}
 
@@ -133,6 +135,7 @@ public final class YouTubeRepository {
         private ListExtractor<?> extractor;
         private Page nextPage;
         private boolean fallbackToTrendingSearch = false;
+        private boolean usingTrendingKiosk = false;
         private final Set<String> seenUrls = new HashSet<>();
 
         public FeedSession(String searchQuery) throws Exception {
@@ -162,12 +165,18 @@ public final class YouTubeRepository {
                 if (!this.homeSeeds.isEmpty()) {
                     this.extractor = ServiceList.YouTube.getSearchExtractor(this.homeSeeds.get(0));
                     this.seedIndex = 1;
-                } else {
+                } else if (!trendingKioskUnavailable) {
                     try {
                         this.extractor = ServiceList.YouTube.getKioskList().getExtractorById("Trending", null);
+                        this.usingTrendingKiosk = true;
                     } catch (Exception ignored) {
-                        this.extractor = ServiceList.YouTube.getSearchExtractor("bangla trending videos today");
+                        trendingKioskUnavailable = true;
+                        this.fallbackToTrendingSearch = true;
+                        this.extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
                     }
+                } else {
+                    this.fallbackToTrendingSearch = true;
+                    this.extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
                 }
             } else {
                 this.isHomeFeed = false;
@@ -189,10 +198,31 @@ public final class YouTubeRepository {
                 }
                 return items;
             }
-            extractor.fetchPage();
-            ListExtractor.InfoItemsPage<?> page = extractor.getInitialPage();
-            List<VideoItem> collected = collectUnique(page.getItems());
-            nextPage = page.hasNextPage() ? page.getNextPage() : null;
+            List<VideoItem> collected;
+            try {
+                extractor.fetchPage();
+                ListExtractor.InfoItemsPage<?> page = extractor.getInitialPage();
+                collected = collectUnique(page.getItems());
+                nextPage = page.hasNextPage() ? page.getNextPage() : null;
+                if (usingTrendingKiosk && collected.isEmpty()) {
+                    throw new IllegalStateException("Trending kiosk returned no videos");
+                }
+            } catch (Exception e) {
+                if (isHomeFeed && !fallbackToTrendingSearch) {
+                    if (usingTrendingKiosk) {
+                        trendingKioskUnavailable = true;
+                        usingTrendingKiosk = false;
+                    }
+                    fallbackToTrendingSearch = true;
+                    extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
+                    extractor.fetchPage();
+                    ListExtractor.InfoItemsPage<?> fallbackPage = extractor.getInitialPage();
+                    collected = collectUnique(fallbackPage.getItems());
+                    nextPage = fallbackPage.hasNextPage() ? fallbackPage.getNextPage() : null;
+                } else {
+                    throw e;
+                }
+            }
 
             // If personalized Home has multiple watched seeds, mix results from all seeds
             // so Home shows a fresh, varied mix of the user's favorite types of videos.
@@ -278,7 +308,7 @@ public final class YouTubeRepository {
             if (nextPage == null) {
                 if (isHomeFeed && !fallbackToTrendingSearch) {
                     fallbackToTrendingSearch = true;
-                    extractor = ServiceList.YouTube.getSearchExtractor("bangla trending videos today");
+                    extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
                     extractor.fetchPage();
                     ListExtractor.InfoItemsPage<?> fallbackPage = extractor.getInitialPage();
                     nextPage = fallbackPage.hasNextPage() ? fallbackPage.getNextPage() : null;

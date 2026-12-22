@@ -1,6 +1,6 @@
 {
-  "versionCode": 35,
-  "versionName": "3.2.1",
+  "versionCode": 36,
+  "versionName": "3.2.2",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Updated mobile player controls to match YouTube: replaced center 10s skip buttons with crisp Previous Video and Next Video buttons, and removed duplicate bottom Next & More videos buttons. TV player remains unchanged."
+  "notes": "Fixed Home feed failing with 'Could not get \"Now\" or \"Videos\" trending tab' by automatically falling back to trending search when YouTube's Trending kiosk fails or returns no videos."
 }
