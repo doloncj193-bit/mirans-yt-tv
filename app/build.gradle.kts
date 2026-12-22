@@ -10,8 +10,8 @@ android {
         applicationId = "com.noredirect.yttv"
         minSdk = 19
         targetSdk = 35
-        versionCode = 37
-        versionName = "3.2.3"
+        versionCode = 38
+        versionName = "3.2.4"
         multiDexEnabled = true
     }
 

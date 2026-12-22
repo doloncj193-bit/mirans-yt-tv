@@ -250,44 +250,6 @@
                 android:progressDrawable="@drawable/yt_seekbar_progress"
                 android:thumb="@drawable/yt_seekbar_thumb" />
 
-            <!-- Bottom Row: Vol -, Vol + -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingTop="4dp">
-
-                <Button
-                    android:id="@+id/btn_vol_down"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:background="@drawable/mobile_pill_bg"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="@string/btn_vol_down"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/btn_vol_up"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/mobile_pill_bg"
-                    android:minWidth="0dp"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="@string/btn_vol_up"
-                    android:textAllCaps="false"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
             <!-- Expandable Related Videos Strip (toggled by More Videos) -->
             <TextView
                 android:id="@+id/related_strip_label"

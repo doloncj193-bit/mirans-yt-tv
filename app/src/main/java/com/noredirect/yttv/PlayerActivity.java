@@ -465,13 +465,15 @@ public class PlayerActivity extends Activity {
             }
         });
 
-        btnVolDown.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepVolume(-VOLUME_STEP_PERCENT);
-                scheduleAutoHide();
-            }
-        });
+        if (btnVolDown != null) {
+            btnVolDown.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    stepVolume(-VOLUME_STEP_PERCENT);
+                    scheduleAutoHide();
+                }
+            });
+        }
 
         btnVolMute.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -481,13 +483,15 @@ public class PlayerActivity extends Activity {
             }
         });
 
-        btnVolUp.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stepVolume(VOLUME_STEP_PERCENT);
-                scheduleAutoHide();
-            }
-        });
+        if (btnVolUp != null) {
+            btnVolUp.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    stepVolume(VOLUME_STEP_PERCENT);
+                    scheduleAutoHide();
+                }
+            });
+        }
 
         btnQuality.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -694,9 +698,13 @@ public class PlayerActivity extends Activity {
             btnPlayPause.setNextFocusDownId(firstRelatedCardId);
             btnRewind.setNextFocusDownId(firstRelatedCardId);
             btnForward.setNextFocusDownId(firstRelatedCardId);
-            btnVolDown.setNextFocusDownId(firstRelatedCardId);
+            if (btnVolDown != null) {
+                btnVolDown.setNextFocusDownId(firstRelatedCardId);
+            }
             btnVolMute.setNextFocusDownId(firstRelatedCardId);
-            btnVolUp.setNextFocusDownId(firstRelatedCardId);
+            if (btnVolUp != null) {
+                btnVolUp.setNextFocusDownId(firstRelatedCardId);
+            }
             btnQuality.setNextFocusDownId(firstRelatedCardId);
             if (btnNext != null) {
                 btnNext.setNextFocusDownId(firstRelatedCardId);

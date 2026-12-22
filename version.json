@@ -1,6 +1,6 @@
 {
-  "versionCode": 37,
-  "versionName": "3.2.3",
+  "versionCode": 38,
+  "versionName": "3.2.4",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Fixed Home stuck on 'Loading videos...': first page loads fast, failing sources fall through to rotating fresh queries, error shows Retry instead of infinite loading. Home and Shorts now bring new varied videos on every app entry, and Home supports pull-down swipe to reload with new content. Modern Android support: targetSdk 35 with edge-to-edge insets, predictive back and modern immersive mode, while keeping Android 4.4 (API 19) support."
+  "notes": "Includes Home/Shorts fast feed loading, fresh rotating videos, pull-to-refresh, Retry on error, Android 15 (targetSdk 35) modern support, and removes Vol - / Vol + buttons from mobile player controls (use Mute button or right-side vertical swipe in fullscreen). TV player remains unchanged."
 }
