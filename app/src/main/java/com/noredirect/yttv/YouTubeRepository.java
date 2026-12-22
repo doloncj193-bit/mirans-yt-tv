@@ -8,6 +8,11 @@ import org.schabi.newpipe.extractor.ListExtractor;
 import org.schabi.newpipe.extractor.MediaFormat;
 import org.schabi.newpipe.extractor.Page;
 import org.schabi.newpipe.extractor.ServiceList;
+import org.schabi.newpipe.extractor.channel.ChannelInfo;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs;
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler;
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem;
 import org.schabi.newpipe.extractor.search.SearchExtractor;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
@@ -121,15 +126,73 @@ public final class YouTubeRepository {
     public static class PlayableVideo {
         public final String title;
         public final String uploader;
+        public final String channelUrl;
+        public final String channelAvatarUrl;
+        public final long subscriberCount;
+        public final long viewCount;
+        public final String uploadDateText;
+        public final long likeCount;
         public final List<QualityOption> qualities;
         public final List<VideoItem> relatedVideos;
 
         public PlayableVideo(String title, String uploader,
                              List<QualityOption> qualities, List<VideoItem> relatedVideos) {
+            this(title, uploader, null, null, -1L, -1L, null, -1L, qualities, relatedVideos);
+        }
+
+        public PlayableVideo(String title, String uploader, String channelUrl, String channelAvatarUrl,
+                             long subscriberCount, long viewCount, String uploadDateText, long likeCount,
+                             List<QualityOption> qualities, List<VideoItem> relatedVideos) {
             this.title = title;
             this.uploader = uploader;
+            this.channelUrl = channelUrl;
+            this.channelAvatarUrl = channelAvatarUrl;
+            this.subscriberCount = subscriberCount;
+            this.viewCount = viewCount;
+            this.uploadDateText = uploadDateText;
+            this.likeCount = likeCount;
             this.qualities = qualities;
             this.relatedVideos = relatedVideos;
+        }
+    }
+
+    public static class ChannelPlaylistItem {
+        public final String title;
+        public final String url;
+        public final String thumbnailUrl;
+        public final long streamCount;
+
+        public ChannelPlaylistItem(String title, String url, String thumbnailUrl, long streamCount) {
+            this.title = title;
+            this.url = url;
+            this.thumbnailUrl = thumbnailUrl;
+            this.streamCount = streamCount;
+        }
+    }
+
+    public static class ChannelProfile {
+        public final String channelUrl;
+        public final String name;
+        public final String handle;
+        public final String avatarUrl;
+        public final String bannerUrl;
+        public final long subscriberCount;
+        public final List<VideoItem> videos;
+        public final List<VideoItem> shorts;
+        public final List<ChannelPlaylistItem> playlists;
+
+        public ChannelProfile(String channelUrl, String name, String handle, String avatarUrl, String bannerUrl,
+                              long subscriberCount, List<VideoItem> videos, List<VideoItem> shorts,
+                              List<ChannelPlaylistItem> playlists) {
+            this.channelUrl = channelUrl;
+            this.name = name;
+            this.handle = handle;
+            this.avatarUrl = avatarUrl;
+            this.bannerUrl = bannerUrl;
+            this.subscriberCount = subscriberCount;
+            this.videos = videos;
+            this.shorts = shorts;
+            this.playlists = playlists;
         }
     }
 
@@ -806,7 +869,24 @@ public final class YouTubeRepository {
         }
 
         List<VideoItem> related = toVideoItems(info.getRelatedItems());
-        return new PlayableVideo(info.getName(), info.getUploaderName(), options, related);
+        String channelUrl = info.getUploaderUrl();
+        String channelAvatar = pickThumbnailUrl(info.getUploaderAvatars());
+        long subCount = info.getUploaderSubscriberCount();
+        long views = info.getViewCount();
+        String uploadDate = info.getTextualUploadDate();
+        long likes = info.getLikeCount();
+        return new PlayableVideo(
+                info.getName(),
+                info.getUploaderName(),
+                channelUrl,
+                channelAvatar,
+                subCount,
+                views,
+                uploadDate,
+                likes,
+                options,
+                related
+        );
     }
 
     private static int getCodecRank(VideoStream vs) {
@@ -918,6 +998,117 @@ public final class YouTubeRepository {
             if (img.getWidth() >= 320 && img.getWidth() <= 640) {
                 best = img;
                 break;
+            }
+        }
+        return best.getUrl();
+    }
+
+    public static ChannelProfile fetchChannelProfile(String channelUrl, String fallbackName, String fallbackAvatar) {
+        String name = (fallbackName != null && !fallbackName.trim().isEmpty()) ? fallbackName.trim() : "YouTube Channel";
+        String handle = "@" + name.toLowerCase().replaceAll("[^a-z0-9]", "");
+        String avatar = fallbackAvatar;
+        String banner = null;
+        long subs = -1L;
+        List<VideoItem> videos = new ArrayList<>();
+        List<VideoItem> shorts = new ArrayList<>();
+        List<ChannelPlaylistItem> playlists = new ArrayList<>();
+
+        if (channelUrl != null && !channelUrl.trim().isEmpty()) {
+            try {
+                ChannelInfo info = ChannelInfo.getInfo(ServiceList.YouTube, channelUrl.trim());
+                if (info.getName() != null && !info.getName().isEmpty()) {
+                    name = info.getName();
+                }
+                String av = pickThumbnailUrl(info.getAvatars());
+                if (av != null && !av.isEmpty()) {
+                    avatar = av;
+                }
+                banner = pickBannerUrl(info.getBanners());
+                subs = info.getSubscriberCount();
+                String url = info.getUrl();
+                if (url != null && url.contains("/@")) {
+                    handle = url.substring(url.indexOf("/@") + 1);
+                    int slash = handle.indexOf('/');
+                    if (slash > 0) {
+                        handle = handle.substring(0, slash);
+                    }
+                }
+                List<ListLinkHandler> tabs = info.getTabs();
+                if (tabs != null) {
+                    for (ListLinkHandler tab : tabs) {
+                        try {
+                            List<String> filters = tab.getContentFilters();
+                            if (filters != null && filters.contains(ChannelTabs.VIDEOS)) {
+                                ChannelTabInfo tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, tab);
+                                videos.addAll(toVideoItems(tabInfo.getRelatedItems()));
+                            } else if (filters != null && filters.contains(ChannelTabs.SHORTS)) {
+                                ChannelTabInfo tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, tab);
+                                for (Object item : tabInfo.getRelatedItems()) {
+                                    if (item instanceof StreamInfoItem) {
+                                        StreamInfoItem s = (StreamInfoItem) item;
+                                        shorts.add(new VideoItem(
+                                                s.getName(),
+                                                s.getUploaderName() != null ? s.getUploaderName() : name,
+                                                s.getUrl(),
+                                                pickThumbnailUrl(s.getThumbnails()),
+                                                s.getDuration(),
+                                                s.getViewCount(),
+                                                true,
+                                                null
+                                        ));
+                                    }
+                                }
+                            } else if (filters != null && filters.contains(ChannelTabs.PLAYLISTS)) {
+                                ChannelTabInfo tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, tab);
+                                for (Object item : tabInfo.getRelatedItems()) {
+                                    if (item instanceof PlaylistInfoItem) {
+                                        PlaylistInfoItem p = (PlaylistInfoItem) item;
+                                        playlists.add(new ChannelPlaylistItem(
+                                                p.getName(),
+                                                p.getUrl(),
+                                                pickThumbnailUrl(p.getThumbnails()),
+                                                p.getStreamCount()
+                                        ));
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // Clean fallback via search if channel URL was missing or tabs yielded no videos
+        if (videos.isEmpty() && !name.isEmpty()) {
+            try {
+                FeedSession fallback = new FeedSession(name);
+                videos.addAll(fallback.loadInitialBatch());
+            } catch (Exception ignored) {
+            }
+        }
+        return new ChannelProfile(
+                channelUrl != null ? channelUrl : "",
+                name,
+                handle,
+                avatar,
+                banner,
+                subs,
+                videos,
+                shorts,
+                playlists
+        );
+    }
+
+    private static String pickBannerUrl(List<Image> banners) {
+        if (banners == null || banners.isEmpty()) {
+            return null;
+        }
+        Image best = banners.get(0);
+        for (Image img : banners) {
+            if (img.getWidth() > best.getWidth()) {
+                best = img;
             }
         }
         return best.getUrl();

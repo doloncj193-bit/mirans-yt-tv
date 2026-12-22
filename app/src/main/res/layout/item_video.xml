@@ -5,9 +5,9 @@
     android:background="@drawable/card_tv_bg"
     android:orientation="vertical">
 
-    <FrameLayout
+    <com.noredirect.yttv.AspectRatioFrameLayout
         android:layout_width="match_parent"
-        android:layout_height="156dp"
+        android:layout_height="wrap_content"
         android:background="#212121">
 
         <ImageView
@@ -31,7 +31,7 @@
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
-    </FrameLayout>
+    </com.noredirect.yttv.AspectRatioFrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

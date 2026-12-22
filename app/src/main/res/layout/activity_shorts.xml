@@ -54,6 +54,7 @@
 
     <!-- Floating Top Controls Bar -->
     <LinearLayout
+        android:id="@+id/shorts_top_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"

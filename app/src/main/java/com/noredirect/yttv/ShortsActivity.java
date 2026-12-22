@@ -224,6 +224,7 @@ public class ShortsActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_shorts);
         setImmersiveUi();
+        SafeAreaInsetsHelper.applyTopOnly(findViewById(R.id.shorts_top_bar));
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 

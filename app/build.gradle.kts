@@ -10,8 +10,8 @@ android {
         applicationId = "com.noredirect.yttv"
         minSdk = 19
         targetSdk = 35
-        versionCode = 39
-        versionName = "3.2.5"
+        versionCode = 40
+        versionName = "3.2.6-beta"
         multiDexEnabled = true
     }
 
@@ -68,6 +68,7 @@ dependencies {
     implementation("androidx.multidex:multidex:2.0.1")
     implementation("androidx.annotation:annotation:1.7.1")
     implementation("androidx.core:core:1.12.0")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
     // Pull-to-refresh (minSdk 14+, safe on Android 4.4 and modern Android)
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 

@@ -6,9 +6,9 @@
     android:orientation="vertical"
     android:paddingBottom="16dp">
 
-    <FrameLayout
+    <com.noredirect.yttv.AspectRatioFrameLayout
         android:layout_width="match_parent"
-        android:layout_height="208dp"
+        android:layout_height="wrap_content"
         android:background="#1A1A1A">
 
         <ImageView
@@ -32,7 +32,7 @@
             android:textColor="#FFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
-    </FrameLayout>
+    </com.noredirect.yttv.AspectRatioFrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"

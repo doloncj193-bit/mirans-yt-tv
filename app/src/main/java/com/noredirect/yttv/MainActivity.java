@@ -337,22 +337,7 @@ public class MainActivity extends Activity {
      * bars. No-op on Android 4.4 (insets are zero / API unavailable there).
      */
     private void applySystemBarInsets(final View root) {
-        if (root == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-            return;
-        }
-        final int baseTop = root.getPaddingTop();
-        final int baseBottom = root.getPaddingBottom();
-        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override
-            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                v.setPadding(v.getPaddingLeft(),
-                        baseTop + insets.getSystemWindowInsetTop(),
-                        v.getPaddingRight(),
-                        baseBottom + insets.getSystemWindowInsetBottom());
-                return insets.consumeSystemWindowInsets();
-            }
-        });
-        root.requestApplyInsets();
+        SafeAreaInsetsHelper.applyTopBottom(root);
     }
 
     /** Predictive back on Android 13+; legacy onBackPressed below that. */
@@ -1279,7 +1264,7 @@ public class MainActivity extends Activity {
                 YouTubeRepository.VideoItem item = adapter.getItem(position);
                 if (item != null && item.url != null) {
                     HistoryRepository.recordWatch(MainActivity.this, item);
-                    openInAppPlayer(item);
+                    openInAppPlayer(item, view);
                 }
             }
         });
@@ -1648,6 +1633,10 @@ public class MainActivity extends Activity {
     }
 
     private void openInAppPlayer(YouTubeRepository.VideoItem item) {
+        openInAppPlayer(item, null);
+    }
+
+    private void openInAppPlayer(YouTubeRepository.VideoItem item, View tappedItemView) {
         isOpeningPlayer = true;
         if (!isTvMode) {
             if (PlayerHolder.hasActiveSession() && item.url != null
@@ -1661,7 +1650,30 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra(PlayerActivity.EXTRA_VIDEO_URL, item.url);
         intent.putExtra(PlayerActivity.EXTRA_VIDEO_TITLE, item.title);
+        if (item.uploader != null) {
+            intent.putExtra(PlayerActivity.EXTRA_CHANNEL_NAME, item.uploader);
+        }
+        if (item.thumbnailUrl != null) {
+            intent.putExtra(PlayerActivity.EXTRA_THUMB_URL, item.thumbnailUrl);
+        }
+        if (!isTvMode && tappedItemView != null) {
+            View thumbView = tappedItemView.findViewById(R.id.item_thumb);
+            if (thumbView == null) {
+                thumbView = tappedItemView;
+            }
+            if (thumbView.getWidth() > 0 && thumbView.getHeight() > 0) {
+                int[] loc = new int[2];
+                thumbView.getLocationOnScreen(loc);
+                intent.putExtra(PlayerActivity.EXTRA_HERO_X, loc[0]);
+                intent.putExtra(PlayerActivity.EXTRA_HERO_Y, loc[1]);
+                intent.putExtra(PlayerActivity.EXTRA_HERO_W, thumbView.getWidth());
+                intent.putExtra(PlayerActivity.EXTRA_HERO_H, thumbView.getHeight());
+            }
+        }
         startActivity(intent);
+        if (!isTvMode && tappedItemView != null) {
+            overridePendingTransition(0, 0);
+        }
     }
 
     @Override

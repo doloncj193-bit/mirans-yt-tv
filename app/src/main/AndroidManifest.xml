@@ -72,6 +72,11 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
             android:exported="false" />
 
+        <activity
+            android:name=".ChannelActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation"
+            android:exported="false" />
+
         <service
             android:name=".PlaybackService"
             android:exported="false"

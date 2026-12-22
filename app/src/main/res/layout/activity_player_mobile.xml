@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/mobile_player_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F0F0F"
+    android:background="#000000"
     android:orientation="vertical">
 
     <!-- Pinned 16:9 Player in portrait, MATCH_PARENT fullscreen in landscape -->
@@ -18,6 +19,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         app:use_controller="false" />
+
+    <ImageView
+        android:id="@+id/hero_transition_thumb"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/app_name"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
 
     <ProgressBar
         android:id="@+id/player_buffering"
