@@ -26,6 +26,7 @@ import okhttp3.OkHttpClient;
 public class YtApp extends MultiDexApplication {
 
     private static OkHttpClient sharedHttpClient;
+    private static OkHttpClient feedHttpClient;
 
     @Override
     public void onCreate() {
@@ -33,7 +34,16 @@ public class YtApp extends MultiDexApplication {
         installConscrypt();
 
         sharedHttpClient = buildHttpClient();
-        DownloaderImpl downloader = DownloaderImpl.init(sharedHttpClient);
+        // Feed/extraction calls get short timeouts so one slow source fails fast
+        // and the feed can fall through to the next source instead of sitting on
+        // "Loading videos...". Media streaming keeps the longer shared timeouts.
+        feedHttpClient = sharedHttpClient.newBuilder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .writeTimeout(12, TimeUnit.SECONDS)
+                .callTimeout(18, TimeUnit.SECONDS)
+                .build();
+        DownloaderImpl downloader = DownloaderImpl.init(feedHttpClient);
         NewPipe.init(downloader, new Localization("en", "BD"), new ContentCountry("BD"));
     }
 
@@ -65,7 +75,7 @@ public class YtApp extends MultiDexApplication {
                 .dns(ipv4PreferredDns)
                 .retryOnConnectionFailure(true)
                 .readTimeout(30, TimeUnit.SECONDS)
-                .connectTimeout(25, TimeUnit.SECONDS)
+                .connectTimeout(15, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .build();
@@ -73,5 +83,9 @@ public class YtApp extends MultiDexApplication {
 
     public static OkHttpClient getSharedHttpClient() {
         return sharedHttpClient;
+    }
+
+    public static OkHttpClient getFeedHttpClient() {
+        return feedHttpClient != null ? feedHttpClient : sharedHttpClient;
     }
 }

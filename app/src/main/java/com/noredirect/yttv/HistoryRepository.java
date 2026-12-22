@@ -27,6 +27,13 @@ public final class HistoryRepository {
     private static final String KEY_CHANNEL_COUNTS = "channel_counts_v1";
     private static final int MAX_HISTORY = 40;
 
+    // Fresh-feed state: URLs shown in recent Home/Shorts loads (soft-excluded next
+    // entry/refresh so the feed changes like YouTube) + a per-feed rotation counter
+    // used to rotate query sources and ordering on every entry/refresh.
+    public static final String FEED_HOME = "home";
+    public static final String FEED_SHORTS = "shorts";
+    private static final int MAX_RECENTLY_SHOWN = 160;
+
     private HistoryRepository() {}
 
     public static synchronized void recordWatch(Context context, YouTubeRepository.VideoItem item) {
@@ -143,6 +150,73 @@ public final class HistoryRepository {
             Collections.shuffle(seeds);
         }
         return seeds.size() > 3 ? new ArrayList<>(seeds.subList(0, 3)) : seeds;
+    }
+
+    /** URLs shown in the most recent loads of a feed ("home"/"shorts"), newest first. */
+    public static synchronized Set<String> getRecentlyShownUrls(Context context, String feedKey) {
+        Set<String> set = new HashSet<>();
+        if (context == null) {
+            return set;
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        try {
+            JSONArray arr = new JSONArray(prefs.getString("recently_shown_" + feedKey, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                String url = arr.optString(i, "");
+                if (!url.isEmpty()) {
+                    set.add(url);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return set;
+    }
+
+    /** Remembers what a feed just showed so the next entry/refresh serves new items first. */
+    public static synchronized void recordShown(Context context, String feedKey,
+                                                List<YouTubeRepository.VideoItem> items) {
+        if (context == null || items == null || items.isEmpty()) {
+            return;
+        }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        List<String> merged = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (YouTubeRepository.VideoItem item : items) {
+            if (item != null && item.url != null && !item.url.isEmpty() && seen.add(item.url)) {
+                merged.add(item.url);
+            }
+        }
+        try {
+            JSONArray old = new JSONArray(prefs.getString("recently_shown_" + feedKey, "[]"));
+            for (int i = 0; i < old.length() && merged.size() < MAX_RECENTLY_SHOWN; i++) {
+                String url = old.optString(i, "");
+                if (!url.isEmpty() && seen.add(url)) {
+                    merged.add(url);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < Math.min(MAX_RECENTLY_SHOWN, merged.size()); i++) {
+            arr.put(merged.get(i));
+        }
+        prefs.edit().putString("recently_shown_" + feedKey, arr.toString()).apply();
+    }
+
+    /**
+     * Returns a new rotation seed for a feed on every app entry/refresh, persisted
+     * across launches so query sources and ordering rotate instead of repeating.
+     */
+    public static synchronized long nextFeedRotationSeed(Context context, String feedKey) {
+        long counter = 0;
+        if (context != null) {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String key = "feed_rotation_" + feedKey;
+            counter = prefs.getLong(key, 0L) + 1L;
+            prefs.edit().putLong(key, counter).apply();
+        }
+        // Mix counter with time so even a cleared-data relaunch does not repeat order.
+        return counter * 1000003L ^ (System.currentTimeMillis() & 0xFFFFFFL);
     }
 
     private static String extractSearchTopic(String title) {

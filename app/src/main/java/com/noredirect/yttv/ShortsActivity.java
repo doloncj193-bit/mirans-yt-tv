@@ -19,6 +19,8 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
@@ -51,6 +53,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * YouTube Shorts-style full-screen vertical swipe feed player.
@@ -173,7 +179,11 @@ public class ShortsActivity extends Activity {
             });
     private final Set<String> prefetchInFlight = Collections.synchronizedSet(new HashSet<String>());
 
-    private final ExecutorService feedExecutor = Executors.newSingleThreadExecutor();
+    private final ThreadPoolExecutor feedExecutor = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>());
+    private Future<?> activeFeedFuture;
+    private Runnable feedTimeoutRunnable;
+    private static final long FEED_LOAD_TIMEOUT_MS = 45000L;
     private final ExecutorService extractExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService prefetchExecutor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -238,7 +248,16 @@ public class ShortsActivity extends Activity {
     }
 
     private void setImmersiveUi() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Modern immersive (Android 11+ incl. 15 edge-to-edge enforcement).
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(
+                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -488,13 +507,38 @@ public class ShortsActivity extends Activity {
         initialSpinner.setVisibility(View.VISIBLE);
         btnRetry.setVisibility(View.GONE);
         loadingText.setText(R.string.shorts_loading);
+        if (activeFeedFuture != null) {
+            activeFeedFuture.cancel(false);
+        }
+        if (feedTimeoutRunnable != null) {
+            handler.removeCallbacks(feedTimeoutRunnable);
+        }
+        feedTimeoutRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (reqId == activeFeedRequestId && !isFinishing()
+                        && loadingOverlay.getVisibility() == View.VISIBLE) {
+                    activeFeedRequestId++; // discard late result
+                    initialSpinner.setVisibility(View.GONE);
+                    loadingText.setText(R.string.load_timeout);
+                    btnRetry.setVisibility(View.VISIBLE);
+                }
+            }
+        };
+        handler.postDelayed(feedTimeoutRunnable, FEED_LOAD_TIMEOUT_MS);
+        // Fresh Shorts every entry/category/retry: rotating query variants +
+        // soft-exclude recently shown Shorts so the same list does not repeat.
+        final Set<String> recentlyShown = HistoryRepository.getRecentlyShownUrls(
+                this, HistoryRepository.FEED_SHORTS);
+        final long rotationSeed = HistoryRepository.nextFeedRotationSeed(
+                this, HistoryRepository.FEED_SHORTS);
 
-        feedExecutor.execute(new Runnable() {
+        activeFeedFuture = feedExecutor.submit(new Runnable() {
             @Override
             public void run() {
                 try {
                     final YouTubeRepository.FeedSession session = new YouTubeRepository.FeedSession(
-                            query, null, null, true
+                            query, null, null, true, recentlyShown, rotationSeed
                     );
                     final List<YouTubeRepository.VideoItem> initial = session.loadInitialBatch();
                     handler.post(new Runnable() {
@@ -504,13 +548,21 @@ public class ShortsActivity extends Activity {
                                 return;
                             }
                             if (initial.isEmpty()) {
+                                if (feedTimeoutRunnable != null) {
+                                    handler.removeCallbacks(feedTimeoutRunnable);
+                                }
                                 initialSpinner.setVisibility(View.GONE);
                                 loadingText.setText(R.string.no_results);
                                 btnRetry.setVisibility(View.VISIBLE);
                                 return;
                             }
+                            if (feedTimeoutRunnable != null) {
+                                handler.removeCallbacks(feedTimeoutRunnable);
+                            }
                             activeSession = session;
                             items.addAll(initial);
+                            HistoryRepository.recordShown(
+                                    ShortsActivity.this, HistoryRepository.FEED_SHORTS, initial);
                             loadingOverlay.setVisibility(View.GONE);
                             bindAllSlots();
                             resetSlotPositions();
@@ -523,6 +575,9 @@ public class ShortsActivity extends Activity {
                         public void run() {
                             if (reqId != activeFeedRequestId || isFinishing()) {
                                 return;
+                            }
+                            if (feedTimeoutRunnable != null) {
+                                handler.removeCallbacks(feedTimeoutRunnable);
                             }
                             initialSpinner.setVisibility(View.GONE);
                             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();

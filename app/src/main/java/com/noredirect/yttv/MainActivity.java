@@ -22,6 +22,9 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.WindowInsets;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
@@ -36,6 +39,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
 import com.google.android.exoplayer2.ExoPlayer;
 import com.google.android.exoplayer2.ui.PlayerView;
 
@@ -43,6 +48,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * YouTube TV-style main screen with collapsible left sidebar rail,
@@ -137,6 +146,8 @@ public class MainActivity extends Activity {
     private GridView videoGrid;
     private ProgressBar loadingBar;
     private TextView statusText;
+    private SwipeRefreshLayout swipeRefresh;
+    private Button btnRetryFeed;
 
     private VideoAdapter adapter;
     private YouTubeRepository.FeedSession activeSession;
@@ -147,7 +158,18 @@ public class MainActivity extends Activity {
     private boolean suppressSuggestionWatcher = false;
     private boolean backExitPending = false;
 
-    private final ExecutorService feedExecutor = Executors.newSingleThreadExecutor();
+    // Single feed thread (sessions are not thread-safe), but queued jobs can be
+    // cancelled so a refresh/new category never waits behind stale feed work.
+    private final ThreadPoolExecutor feedExecutor = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>());
+    private Future<?> activeFeedFuture;
+    private boolean isFeedLoading = false;
+    private String lastSearchQuery;
+    private String lastTitleText;
+    private boolean lastIsShortsFeed = false;
+    private boolean hasLastLoad = false;
+    private Runnable feedTimeoutRunnable;
+    private static final long FEED_LOAD_TIMEOUT_MS = 45000L;
     private final ExecutorService suggestionExecutor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingSuggestionRunnable;
@@ -193,6 +215,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         isTvMode = detectTvDevice();
         setContentView(isTvMode ? R.layout.activity_main : R.layout.activity_main_mobile);
+        applySystemBarInsets(findViewById(R.id.main_root));
+        registerPredictiveBackCallback();
 
         bindViews();
         adapter = new VideoAdapter(this);
@@ -302,6 +326,102 @@ public class MainActivity extends Activity {
         videoGrid = findViewById(R.id.video_grid);
         loadingBar = findViewById(R.id.loading_bar);
         statusText = findViewById(R.id.status_text);
+        swipeRefresh = findViewById(R.id.swipe_refresh);
+        btnRetryFeed = findViewById(R.id.btn_retry_feed);
+        setupPullToRefreshAndRetry();
+    }
+
+    /**
+     * Android 15+ (targetSdk 35) draws edge-to-edge: pad the root by the system
+     * bar insets so the header/bottom nav never sit under the status/navigation
+     * bars. No-op on Android 4.4 (insets are zero / API unavailable there).
+     */
+    private void applySystemBarInsets(final View root) {
+        if (root == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            return;
+        }
+        final int baseTop = root.getPaddingTop();
+        final int baseBottom = root.getPaddingBottom();
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                v.setPadding(v.getPaddingLeft(),
+                        baseTop + insets.getSystemWindowInsetTop(),
+                        v.getPaddingRight(),
+                        baseBottom + insets.getSystemWindowInsetBottom());
+                return insets.consumeSystemWindowInsets();
+            }
+        });
+        root.requestApplyInsets();
+    }
+
+    /** Predictive back on Android 13+; legacy onBackPressed below that. */
+    private void registerPredictiveBackCallback() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    new OnBackInvokedCallback() {
+                        @Override
+                        public void onBackInvoked() {
+                            handleBackPressed();
+                        }
+                    });
+        }
+    }
+
+    private void setupPullToRefreshAndRetry() {
+        if (swipeRefresh != null) {
+            // Match the app's dark/red design; indicator only over the grid, so
+            // category chips and the bottom nav keep their own gestures.
+            swipeRefresh.setColorSchemeColors(0xFFFF2636, 0xFFFFFFFF);
+            swipeRefresh.setProgressBackgroundColorSchemeColor(0xFF1C1C1C);
+            swipeRefresh.setOnRefreshListener(new SwipeRefreshLayout.OnRefreshListener() {
+                @Override
+                public void onRefresh() {
+                    // Pull-down reload: same feed, but a new rotation seed and
+                    // recently-shown exclusion bring NEW videos every pull.
+                    if (hasLastLoad) {
+                        loadVideos(lastSearchQuery, lastTitleText, lastIsShortsFeed, true);
+                    } else {
+                        swipeRefresh.setRefreshing(false);
+                    }
+                }
+            });
+        }
+        if (btnRetryFeed != null) {
+            btnRetryFeed.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (hasLastLoad) {
+                        loadVideos(lastSearchQuery, lastTitleText, lastIsShortsFeed, false);
+                    }
+                }
+            });
+        }
+    }
+
+    private void stopFeedIndicators() {
+        isFeedLoading = false;
+        if (feedTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(feedTimeoutRunnable);
+            feedTimeoutRunnable = null;
+        }
+        loadingBar.setVisibility(View.GONE);
+        if (swipeRefresh != null) {
+            swipeRefresh.setRefreshing(false);
+        }
+    }
+
+    private void showFeedError(String message) {
+        stopFeedIndicators();
+        statusText.setVisibility(View.VISIBLE);
+        statusText.setText(message);
+        if (btnRetryFeed != null) {
+            btnRetryFeed.setVisibility(View.VISIBLE);
+            if (isTvMode) {
+                btnRetryFeed.requestFocus();
+            }
+        }
     }
 
     private void setupMobileBottomNav() {
@@ -1075,9 +1195,19 @@ public class MainActivity extends Activity {
         activeRequestId++;
         activeSession = null;
         isLoadingMore = false;
+        hasLastLoad = false;
+        if (activeFeedFuture != null) {
+            activeFeedFuture.cancel(false);
+        }
+        stopFeedIndicators();
+        if (swipeRefresh != null) {
+            swipeRefresh.setEnabled(false);
+        }
+        if (btnRetryFeed != null) {
+            btnRetryFeed.setVisibility(View.GONE);
+        }
         hideSuggestions();
         hideKeyboard();
-        loadingBar.setVisibility(View.GONE);
         sectionTitle.setVisibility(View.VISIBLE);
         sectionTitle.setText(R.string.section_history);
 
@@ -1345,34 +1475,90 @@ public class MainActivity extends Activity {
     }
 
     private void loadVideos(final String searchQuery, final String titleText) {
-        loadVideos(searchQuery, titleText, false);
+        loadVideos(searchQuery, titleText, false, false);
     }
 
     private void loadVideos(final String searchQuery, final String titleText, final boolean isShortsFeed) {
+        loadVideos(searchQuery, titleText, isShortsFeed, false);
+    }
+
+    private void loadVideos(final String searchQuery, final String titleText,
+                            final boolean isShortsFeed, final boolean fromPullRefresh) {
         final int requestId = ++activeRequestId;
         activeSession = null;
         isLoadingMore = false;
-        final List<String> homeSeeds = (!isShortsFeed && searchQuery == null)
+        isFeedLoading = true;
+        lastSearchQuery = searchQuery;
+        lastTitleText = titleText;
+        lastIsShortsFeed = isShortsFeed;
+        hasLastLoad = true;
+        if (activeFeedFuture != null) {
+            // Drop queued (not yet running) stale feed work; a running job's
+            // result is discarded via requestId when it eventually returns.
+            activeFeedFuture.cancel(false);
+        }
+        if (feedTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(feedTimeoutRunnable);
+        }
+
+        final boolean isHome = !isShortsFeed && searchQuery == null;
+        final List<String> homeSeeds = isHome
                 ? HistoryRepository.buildPersonalizedHomeSeeds(this)
                 : null;
-        final Set<String> skipWatched = (!isShortsFeed && searchQuery == null)
+        final Set<String> skipWatched = isHome
                 ? HistoryRepository.getWatchedUrlSet(this)
                 : null;
-        final String resolvedTitle = (!isShortsFeed && searchQuery == null && homeSeeds != null && !homeSeeds.isEmpty())
+        // Fresh feed every entry/refresh: new rotation seed + soft-exclude what
+        // recent Home loads already showed, so new videos come first.
+        final Set<String> recentlyShown = isHome
+                ? HistoryRepository.getRecentlyShownUrls(this, HistoryRepository.FEED_HOME)
+                : null;
+        final long rotationSeed = isHome
+                ? HistoryRepository.nextFeedRotationSeed(this, HistoryRepository.FEED_HOME)
+                : System.currentTimeMillis();
+        final String resolvedTitle = (isHome && homeSeeds != null && !homeSeeds.isEmpty())
                 ? getString(R.string.section_home_for_you)
                 : titleText;
 
         sectionTitle.setText(resolvedTitle);
-        loadingBar.setVisibility(View.VISIBLE);
-        statusText.setVisibility(View.VISIBLE);
-        statusText.setText((!isShortsFeed && searchQuery == null) ? R.string.loading_trending : R.string.loading_search);
+        if (btnRetryFeed != null) {
+            btnRetryFeed.setVisibility(View.GONE);
+        }
+        if (swipeRefresh != null) {
+            swipeRefresh.setEnabled(true);
+            if (!fromPullRefresh) {
+                swipeRefresh.setRefreshing(false);
+            }
+        }
+        if (fromPullRefresh) {
+            // Keep current videos on screen under the refresh indicator.
+            loadingBar.setVisibility(View.GONE);
+            statusText.setVisibility(View.GONE);
+        } else {
+            loadingBar.setVisibility(View.VISIBLE);
+            statusText.setVisibility(View.VISIBLE);
+            statusText.setText(isHome ? R.string.loading_trending : R.string.loading_search);
+        }
 
-        feedExecutor.execute(new Runnable() {
+        // Never sit on "Loading videos..." forever: surface a retry state.
+        feedTimeoutRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (requestId == activeRequestId && isFeedLoading && !isFinishing()) {
+                    activeRequestId++; // discard the late result when it arrives
+                    showFeedError(getString(R.string.load_timeout));
+                }
+            }
+        };
+        mainHandler.postDelayed(feedTimeoutRunnable, FEED_LOAD_TIMEOUT_MS);
+
+        activeFeedFuture = feedExecutor.submit(new Runnable() {
             @Override
             public void run() {
                 try {
                     final YouTubeRepository.FeedSession session = new YouTubeRepository.FeedSession(
-                            searchQuery, homeSeeds, skipWatched, isShortsFeed
+                            searchQuery, homeSeeds, skipWatched, isShortsFeed,
+                            recentlyShown, rotationSeed
                     );
                     final List<YouTubeRepository.VideoItem> items = session.loadInitialBatch();
                     mainHandler.post(new Runnable() {
@@ -1382,11 +1568,18 @@ public class MainActivity extends Activity {
                                 return;
                             }
                             activeSession = session;
-                            loadingBar.setVisibility(View.GONE);
+                            stopFeedIndicators();
                             adapter.setItems(items);
+                            if (isHome && !items.isEmpty()) {
+                                HistoryRepository.recordShown(
+                                        MainActivity.this, HistoryRepository.FEED_HOME, items);
+                            }
                             if (items.isEmpty()) {
                                 statusText.setVisibility(View.VISIBLE);
                                 statusText.setText(R.string.no_results);
+                                if (btnRetryFeed != null) {
+                                    btnRetryFeed.setVisibility(View.VISIBLE);
+                                }
                             } else {
                                 statusText.setVisibility(View.GONE);
                                 videoGrid.setSelection(0);
@@ -1404,10 +1597,8 @@ public class MainActivity extends Activity {
                             if (requestId != activeRequestId || isFinishing()) {
                                 return;
                             }
-                            loadingBar.setVisibility(View.GONE);
-                            statusText.setVisibility(View.VISIBLE);
                             String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-                            statusText.setText(getString(R.string.load_error, msg));
+                            showFeedError(getString(R.string.load_error, msg));
                         }
                     });
                 }
@@ -1417,14 +1608,14 @@ public class MainActivity extends Activity {
 
     private void loadMoreVideos() {
         final YouTubeRepository.FeedSession session = activeSession;
-        if (session == null || isLoadingMore || !session.hasMore()) {
+        if (session == null || isLoadingMore || isFeedLoading || !session.hasMore()) {
             return;
         }
         final int requestId = activeRequestId;
         isLoadingMore = true;
         loadingBar.setVisibility(View.VISIBLE);
 
-        feedExecutor.execute(new Runnable() {
+        activeFeedFuture = feedExecutor.submit(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -1496,6 +1687,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        handleBackPressed();
+    }
+
+    private void handleBackPressed() {
         if (suggestionsScroll.getVisibility() == View.VISIBLE) {
             hideSuggestions();
             return;
@@ -1513,7 +1708,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (backExitPending) {
-            super.onBackPressed();
+            finish();
             return;
         }
         backExitPending = true;
