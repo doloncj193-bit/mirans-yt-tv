@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "3.2.4",
+  "versionCode": 39,
+  "versionName": "3.2.5",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Includes Home/Shorts fast feed loading, fresh rotating videos, pull-to-refresh, Retry on error, Android 15 (targetSdk 35) modern support, and removes Vol - / Vol + buttons from mobile player controls (use Mute button or right-side vertical swipe in fullscreen). TV player remains unchanged."
+  "notes": "Fixed crash when clicking Shorts on Android 11+ (moved WindowInsetsController immersive setup after setContentView)."
 }

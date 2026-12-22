@@ -222,8 +222,8 @@ public class ShortsActivity extends Activity {
         PlayerHolder.pauseIfPlaying();
         PlaybackService.stop(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setImmersiveUi();
         setContentView(R.layout.activity_shorts);
+        setImmersiveUi();
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
 
