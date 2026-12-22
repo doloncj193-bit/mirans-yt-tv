@@ -26,6 +26,7 @@
     <application
         android:name=".YtApp"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:banner="@drawable/tv_banner"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"

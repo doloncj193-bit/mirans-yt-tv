@@ -17,6 +17,7 @@ import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.VideoStream;
 import org.schabi.newpipe.extractor.suggestion.SuggestionExtractor;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -24,7 +25,9 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Deque;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 
 import okhttp3.MediaType;
@@ -40,9 +43,18 @@ import okhttp3.Response;
  */
 public final class YouTubeRepository {
 
-    private static final int INITIAL_TARGET_VIDEOS = 36;
-    private static final int MAX_INITIAL_PAGES = 3;
-    private static final String DEFAULT_HOME_FALLBACK_QUERY = "bangla trending videos today";
+    // Rotating Home discovery/fallback queries: a different starting point and
+    // order every entry/refresh, so Home keeps bringing new videos like YouTube.
+    private static final String[] HOME_FALLBACK_QUERIES = new String[]{
+            "bangla trending videos today",
+            "trending videos bangladesh today",
+            "bangla viral videos today",
+            "bangladesh trending entertainment today",
+            "bangla music trending today",
+            "cricket trending videos bangladesh",
+            "bangla drama trending today",
+            "viral videos today"
+    };
     private static final String INNERTUBE_SEARCH_URL = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false";
     private static final String WEB_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
     private static final MediaType JSON_MEDIA_TYPE = MediaType.parse("application/json; charset=utf-8");
@@ -122,21 +134,47 @@ public final class YouTubeRepository {
     }
 
     /**
-     * Stateful paginated session for Home (personalized or localized Trending) or Search feeds.
-     * Supports fetching multiple pages initially and loading more on scroll.
+     * Stateful paginated session for Home (personalized or localized Trending),
+     * Search, or Shorts feeds.
+     *
+     * Freshness model (YouTube-like): every app entry / pull-to-refresh creates a
+     * new session with a new rotation seed and the set of URLs shown in recent
+     * loads. Query sources and ordering rotate per session, recently shown items
+     * are soft-excluded (served last, only as filler), and each source is isolated
+     * so one slow/failing/empty source falls through to the next instead of
+     * hanging or discarding the whole feed. The first page returns as soon as
+     * enough videos are collected; the rest loads via pagination.
      */
     public static class FeedSession {
+        private static final int FIRST_PAGE_TARGET = 18;
+        private static final int MAX_INITIAL_SOURCES = 3;
+        private static final int SHORTS_FIRST_PAGE_TARGET = 8;
+
+        private static class Source {
+            final boolean kiosk;
+            final String query;
+
+            Source(boolean kiosk, String query) {
+                this.kiosk = kiosk;
+                this.query = query;
+            }
+        }
+
         private final boolean isHomeFeed;
         private final boolean isShortsFeed;
-        private final String shortsQuery;
+        private final Random random;
+        private final Deque<Source> sourceQueue = new ArrayDeque<>();
+        private final Deque<String> shortsVariants = new ArrayDeque<>();
+        private String shortsQuery;
         private String shortsContinuation;
-        private final List<String> homeSeeds;
-        private int seedIndex = 0;
         private ListExtractor<?> extractor;
         private Page nextPage;
-        private boolean fallbackToTrendingSearch = false;
-        private boolean usingTrendingKiosk = false;
+        private Exception lastError;
+        /** Hard-excluded (watched) + everything already returned by this session. */
         private final Set<String> seenUrls = new HashSet<>();
+        /** Shown in recent loads: excluded unless needed as filler. */
+        private final Set<String> softSeenUrls = new HashSet<>();
+        private final List<VideoItem> pendingSoftItems = new ArrayList<>();
 
         public FeedSession(String searchQuery) throws Exception {
             this(searchQuery, null, null, false);
@@ -146,125 +184,182 @@ public final class YouTubeRepository {
             this(searchQuery, homeSeeds, skipWatchedUrls, false);
         }
 
-        public FeedSession(String searchQuery, List<String> homeSeeds, Set<String> skipWatchedUrls, boolean isShortsFeed) throws Exception {
+        public FeedSession(String searchQuery, List<String> homeSeeds, Set<String> skipWatchedUrls,
+                           boolean isShortsFeed) throws Exception {
+            this(searchQuery, homeSeeds, skipWatchedUrls, isShortsFeed, null,
+                    System.currentTimeMillis());
+        }
+
+        public FeedSession(String searchQuery, List<String> homeSeeds, Set<String> skipWatchedUrls,
+                           boolean isShortsFeed, Set<String> recentlyShownUrls, long rotationSeed) {
             this.isShortsFeed = isShortsFeed;
+            this.random = new Random(rotationSeed);
             if (skipWatchedUrls != null) {
                 this.seenUrls.addAll(skipWatchedUrls);
             }
+            if (recentlyShownUrls != null) {
+                this.softSeenUrls.addAll(recentlyShownUrls);
+            }
             if (isShortsFeed) {
                 this.isHomeFeed = false;
-                this.homeSeeds = Collections.emptyList();
-                this.shortsQuery = (searchQuery == null || searchQuery.trim().isEmpty())
+                String base = (searchQuery == null || searchQuery.trim().isEmpty())
                         ? "bangla shorts"
                         : searchQuery.trim();
-                this.extractor = null;
+                this.shortsQuery = base;
+                this.shortsVariants.addAll(rotatedShortsVariants(base));
             } else if (searchQuery == null || searchQuery.trim().isEmpty()) {
                 this.isHomeFeed = true;
-                this.shortsQuery = null;
-                this.homeSeeds = homeSeeds != null ? new ArrayList<>(homeSeeds) : new ArrayList<String>();
-                if (!this.homeSeeds.isEmpty()) {
-                    this.extractor = ServiceList.YouTube.getSearchExtractor(this.homeSeeds.get(0));
-                    this.seedIndex = 1;
-                } else if (!trendingKioskUnavailable) {
-                    try {
-                        this.extractor = ServiceList.YouTube.getKioskList().getExtractorById("Trending", null);
-                        this.usingTrendingKiosk = true;
-                    } catch (Exception ignored) {
-                        trendingKioskUnavailable = true;
-                        this.fallbackToTrendingSearch = true;
-                        this.extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
+                List<String> seeds = homeSeeds != null
+                        ? new ArrayList<>(homeSeeds) : new ArrayList<String>();
+                if (!seeds.isEmpty()) {
+                    // Personalized Home: rotate seed order every entry and mix in
+                    // rotating discovery queries so it is never the same list twice.
+                    Collections.shuffle(seeds, random);
+                    for (String discovery : rotatedHomeQueries()) {
+                        if (seeds.size() >= 5) {
+                            break;
+                        }
+                        if (!seeds.contains(discovery)) {
+                            seeds.add(discovery);
+                        }
+                    }
+                    for (String seed : seeds) {
+                        sourceQueue.add(new Source(false, seed));
                     }
                 } else {
-                    this.fallbackToTrendingSearch = true;
-                    this.extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
+                    if (!trendingKioskUnavailable) {
+                        sourceQueue.add(new Source(true, null));
+                    }
+                    for (String query : rotatedHomeQueries()) {
+                        sourceQueue.add(new Source(false, query));
+                    }
                 }
             } else {
                 this.isHomeFeed = false;
-                this.shortsQuery = null;
-                this.homeSeeds = Collections.emptyList();
-                this.extractor = ServiceList.YouTube.getSearchExtractor(searchQuery.trim());
+                sourceQueue.add(new Source(false, searchQuery.trim()));
             }
+        }
+
+        private List<String> rotatedHomeQueries() {
+            List<String> queries = new ArrayList<>();
+            Collections.addAll(queries, HOME_FALLBACK_QUERIES);
+            Collections.rotate(queries, random.nextInt(queries.size()));
+            Collections.shuffle(queries, random);
+            return queries;
+        }
+
+        private List<String> rotatedShortsVariants(String base) {
+            List<String> variants = new ArrayList<>();
+            variants.add(base);
+            variants.add(base + " viral");
+            variants.add(base + " trending");
+            variants.add(base + " today");
+            if (!"viral shorts".equalsIgnoreCase(base)) {
+                variants.add("viral shorts");
+            }
+            if (!"shorts".equalsIgnoreCase(base)) {
+                variants.add("shorts");
+            }
+            // Rotate the starting variant per entry/refresh, keep the rest as fallback.
+            Collections.rotate(variants, random.nextInt(variants.size()));
+            return variants;
         }
 
         public List<VideoItem> loadInitialBatch() throws Exception {
             if (isShortsFeed) {
-                ShortsPage first = fetchShortsPage(shortsQuery, null, seenUrls);
-                shortsContinuation = first.continuation;
-                List<VideoItem> items = new ArrayList<>(first.items);
-                if (items.isEmpty() && !"shorts".equalsIgnoreCase(shortsQuery)) {
-                    ShortsPage fallback = fetchShortsPage("shorts", null, seenUrls);
-                    shortsContinuation = fallback.continuation;
-                    items.addAll(fallback.items);
-                }
-                return items;
+                return loadInitialShorts();
             }
-            List<VideoItem> collected;
-            try {
-                extractor.fetchPage();
-                ListExtractor.InfoItemsPage<?> page = extractor.getInitialPage();
-                collected = collectUnique(page.getItems());
-                nextPage = page.hasNextPage() ? page.getNextPage() : null;
-                if (usingTrendingKiosk && collected.isEmpty()) {
-                    throw new IllegalStateException("Trending kiosk returned no videos");
-                }
-            } catch (Exception e) {
-                if (isHomeFeed && !fallbackToTrendingSearch) {
-                    if (usingTrendingKiosk) {
+            List<List<VideoItem>> buckets = new ArrayList<>();
+            int freshCount = 0;
+            int attempts = 0;
+            boolean anySourceSucceeded = false;
+            while (!sourceQueue.isEmpty()
+                    && attempts < MAX_INITIAL_SOURCES
+                    && freshCount < FIRST_PAGE_TARGET) {
+                Source source = sourceQueue.poll();
+                attempts++;
+                try {
+                    List<VideoItem> bucket = fetchSourceInitial(source);
+                    anySourceSucceeded = true;
+                    if (!bucket.isEmpty()) {
+                        buckets.add(bucket);
+                        freshCount += bucket.size();
+                    }
+                    // Empty source (e.g. trending kiosk with no videos): fall
+                    // through to the next rotating source instead of failing.
+                } catch (Exception e) {
+                    // Per-source isolation: one failing seed/kiosk/query never
+                    // discards videos already collected from other sources.
+                    lastError = e;
+                    if (source.kiosk) {
                         trendingKioskUnavailable = true;
-                        usingTrendingKiosk = false;
                     }
-                    fallbackToTrendingSearch = true;
-                    extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
-                    extractor.fetchPage();
-                    ListExtractor.InfoItemsPage<?> fallbackPage = extractor.getInitialPage();
-                    collected = collectUnique(fallbackPage.getItems());
-                    nextPage = fallbackPage.hasNextPage() ? fallbackPage.getNextPage() : null;
-                } else {
-                    throw e;
                 }
             }
 
-            // If personalized Home has multiple watched seeds, mix results from all seeds
-            // so Home shows a fresh, varied mix of the user's favorite types of videos.
-            if (isHomeFeed && homeSeeds.size() > 1) {
-                List<List<VideoItem>> buckets = new ArrayList<>();
-                buckets.add(collected);
-                while (seedIndex < homeSeeds.size()) {
-                    try {
-                        SearchExtractor seedEx = ServiceList.YouTube.getSearchExtractor(homeSeeds.get(seedIndex));
-                        seedIndex++;
-                        seedEx.fetchPage();
-                        ListExtractor.InfoItemsPage<?> seedPage = seedEx.getInitialPage();
-                        buckets.add(collectUnique(seedPage.getItems()));
-                        if (seedPage.hasNextPage()) {
-                            extractor = seedEx;
-                            nextPage = seedPage.getNextPage();
-                        }
-                    } catch (Exception ignored) {
-                        seedIndex++;
-                    }
-                }
-                List<VideoItem> mixed = interleaveBuckets(buckets);
-                if (mixed.size() >= INITIAL_TARGET_VIDEOS || !hasMore()) {
-                    return mixed;
-                }
-                collected = mixed;
+            List<VideoItem> collected = interleaveBuckets(buckets);
+            if (isHomeFeed && collected.size() > 1) {
+                Collections.shuffle(collected, random);
             }
+            if (collected.size() < 12) {
+                collected.addAll(drainSoftItems(FIRST_PAGE_TARGET - collected.size()));
+            }
+            if (!collected.isEmpty()) {
+                return collected;
+            }
+            if (anySourceSucceeded && !isHomeFeed) {
+                return collected; // genuine empty search result
+            }
+            if (lastError != null) {
+                throw lastError;
+            }
+            throw new IllegalStateException("No videos returned");
+        }
 
-            int pagesFetched = 1;
-            while (collected.size() < INITIAL_TARGET_VIDEOS && pagesFetched < MAX_INITIAL_PAGES) {
-                List<VideoItem> more = fetchNextInternal();
-                if (more.isEmpty()) {
-                    break;
+        private List<VideoItem> loadInitialShorts() throws Exception {
+            List<VideoItem> fresh = new ArrayList<>();
+            int attempts = 0;
+            while (!shortsVariants.isEmpty()
+                    && attempts < MAX_INITIAL_SOURCES
+                    && fresh.size() < SHORTS_FIRST_PAGE_TARGET) {
+                String variant = shortsVariants.poll();
+                attempts++;
+                try {
+                    ShortsPage page = fetchShortsPage(variant, null, seenUrls);
+                    List<VideoItem> bucket = partitionFresh(page.items);
+                    if (!bucket.isEmpty()) {
+                        shortsQuery = variant;
+                        shortsContinuation = page.continuation;
+                        fresh.addAll(bucket);
+                    }
+                } catch (Exception e) {
+                    lastError = e;
                 }
-                collected.addAll(more);
-                pagesFetched++;
             }
-            if (isHomeFeed && homeSeeds.isEmpty() && collected.size() > 1) {
-                // Lightly rotate default Home order so reopening Home doesn't always look identical.
-                Collections.shuffle(collected.subList(0, Math.min(12, collected.size())));
+            Collections.shuffle(fresh, random);
+            if (fresh.size() < SHORTS_FIRST_PAGE_TARGET) {
+                fresh.addAll(drainSoftItems(SHORTS_FIRST_PAGE_TARGET - fresh.size()));
             }
-            return collected;
+            if (!fresh.isEmpty()) {
+                return fresh;
+            }
+            if (lastError != null) {
+                throw lastError;
+            }
+            throw new IllegalStateException("No Shorts returned");
+        }
+
+        private List<VideoItem> fetchSourceInitial(Source source) throws Exception {
+            ListExtractor<?> ex = source.kiosk
+                    ? ServiceList.YouTube.getKioskList().getExtractorById("Trending", null)
+                    : ServiceList.YouTube.getSearchExtractor(source.query);
+            ex.fetchPage();
+            ListExtractor.InfoItemsPage<?> page = ex.getInitialPage();
+            List<VideoItem> items = collectUnique(page.getItems());
+            // Only adopt the extractor for pagination once it proved it works.
+            extractor = ex;
+            nextPage = page.hasNextPage() ? page.getNextPage() : null;
+            return items;
         }
 
         private List<VideoItem> interleaveBuckets(List<List<VideoItem>> buckets) {
@@ -287,39 +382,121 @@ public final class YouTubeRepository {
 
         public boolean hasMore() {
             if (isShortsFeed) {
-                return shortsContinuation != null && !shortsContinuation.isEmpty();
+                return (shortsContinuation != null && !shortsContinuation.isEmpty())
+                        || !shortsVariants.isEmpty()
+                        || !pendingSoftItems.isEmpty();
             }
-            return nextPage != null || (isHomeFeed && !fallbackToTrendingSearch);
+            return nextPage != null || !sourceQueue.isEmpty() || !pendingSoftItems.isEmpty();
         }
 
         public List<VideoItem> loadNextPage() throws Exception {
             if (isShortsFeed) {
-                if (shortsContinuation == null || shortsContinuation.isEmpty()) {
-                    return Collections.emptyList();
-                }
-                ShortsPage next = fetchShortsPage(shortsQuery, shortsContinuation, seenUrls);
-                shortsContinuation = next.continuation;
-                return next.items;
+                return loadNextShortsPage();
             }
-            return fetchNextInternal();
+            while (true) {
+                if (nextPage != null && extractor != null) {
+                    try {
+                        ListExtractor.InfoItemsPage<?> page = extractor.getPage(nextPage);
+                        nextPage = page.hasNextPage() ? page.getNextPage() : null;
+                        List<VideoItem> items = collectUnique(page.getItems());
+                        if (!items.isEmpty()) {
+                            return items;
+                        }
+                        continue; // page was all duplicates/recently shown: keep going
+                    } catch (Exception e) {
+                        // Pagination failure moves on to the next source instead
+                        // of ending the feed or discarding what is on screen.
+                        lastError = e;
+                        nextPage = null;
+                        continue;
+                    }
+                }
+                if (!sourceQueue.isEmpty()) {
+                    Source source = sourceQueue.poll();
+                    try {
+                        List<VideoItem> items = fetchSourceInitial(source);
+                        if (!items.isEmpty()) {
+                            if (isHomeFeed) {
+                                Collections.shuffle(items, random);
+                            }
+                            return items;
+                        }
+                    } catch (Exception e) {
+                        lastError = e;
+                        if (source.kiosk) {
+                            trendingKioskUnavailable = true;
+                        }
+                    }
+                    continue;
+                }
+                return drainSoftItems(FIRST_PAGE_TARGET);
+            }
         }
 
-        private List<VideoItem> fetchNextInternal() throws Exception {
-            if (nextPage == null) {
-                if (isHomeFeed && !fallbackToTrendingSearch) {
-                    fallbackToTrendingSearch = true;
-                    extractor = ServiceList.YouTube.getSearchExtractor(DEFAULT_HOME_FALLBACK_QUERY);
-                    extractor.fetchPage();
-                    ListExtractor.InfoItemsPage<?> fallbackPage = extractor.getInitialPage();
-                    nextPage = fallbackPage.hasNextPage() ? fallbackPage.getNextPage() : null;
-                    return collectUnique(fallbackPage.getItems());
+        private List<VideoItem> loadNextShortsPage() {
+            while (true) {
+                if (shortsContinuation != null && !shortsContinuation.isEmpty()) {
+                    try {
+                        ShortsPage page = fetchShortsPage(shortsQuery, shortsContinuation, seenUrls);
+                        shortsContinuation = page.continuation;
+                        List<VideoItem> fresh = partitionFresh(page.items);
+                        if (!fresh.isEmpty()) {
+                            Collections.shuffle(fresh, random);
+                            return fresh;
+                        }
+                        continue;
+                    } catch (Exception e) {
+                        lastError = e;
+                        shortsContinuation = null;
+                        continue;
+                    }
                 }
-                return Collections.emptyList();
+                if (!shortsVariants.isEmpty()) {
+                    String variant = shortsVariants.poll();
+                    try {
+                        ShortsPage page = fetchShortsPage(variant, null, seenUrls);
+                        List<VideoItem> fresh = partitionFresh(page.items);
+                        if (!fresh.isEmpty()) {
+                            shortsQuery = variant;
+                            shortsContinuation = page.continuation;
+                            Collections.shuffle(fresh, random);
+                            return fresh;
+                        }
+                    } catch (Exception e) {
+                        lastError = e;
+                    }
+                    continue;
+                }
+                return drainSoftItems(SHORTS_FIRST_PAGE_TARGET);
             }
+        }
 
-            ListExtractor.InfoItemsPage<?> page = extractor.getPage(nextPage);
-            nextPage = page.hasNextPage() ? page.getNextPage() : null;
-            return collectUnique(page.getItems());
+        /** Splits fetched items into fresh (returned) and recently shown (held as filler). */
+        private List<VideoItem> partitionFresh(List<VideoItem> items) {
+            List<VideoItem> fresh = new ArrayList<>();
+            if (items == null) {
+                return fresh;
+            }
+            for (VideoItem item : items) {
+                if (item.url != null && softSeenUrls.contains(item.url)) {
+                    pendingSoftItems.add(item);
+                } else {
+                    fresh.add(item);
+                }
+            }
+            return fresh;
+        }
+
+        private List<VideoItem> drainSoftItems(int max) {
+            List<VideoItem> result = new ArrayList<>();
+            if (max <= 0 || pendingSoftItems.isEmpty()) {
+                return result;
+            }
+            Collections.shuffle(pendingSoftItems, random);
+            while (!pendingSoftItems.isEmpty() && result.size() < max) {
+                result.add(pendingSoftItems.remove(0));
+            }
+            return result;
         }
 
         private List<VideoItem> collectUnique(List<?> rawItems) {
@@ -332,14 +509,19 @@ public final class YouTubeRepository {
                     StreamInfoItem s = (StreamInfoItem) item;
                     String url = s.getUrl();
                     if (url != null && seenUrls.add(url)) {
-                        result.add(new VideoItem(
+                        VideoItem video = new VideoItem(
                                 s.getName(),
                                 s.getUploaderName(),
                                 url,
                                 pickThumbnailUrl(s.getThumbnails()),
                                 s.getDuration(),
                                 s.getViewCount()
-                        ));
+                        );
+                        if (softSeenUrls.contains(url)) {
+                            pendingSoftItems.add(video);
+                        } else {
+                            result.add(video);
+                        }
                     }
                 }
             }
@@ -358,7 +540,7 @@ public final class YouTubeRepository {
     }
 
     private static ShortsPage fetchShortsPage(String query, String continuation, Set<String> seenUrls) throws Exception {
-        OkHttpClient client = YtApp.getSharedHttpClient();
+        OkHttpClient client = YtApp.getFeedHttpClient();
         if (client == null) {
             throw new IllegalStateException("HTTP client not initialized");
         }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 36,
-  "versionName": "3.2.2",
+  "versionCode": 37,
+  "versionName": "3.2.3",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "Fixed Home feed failing with 'Could not get \"Now\" or \"Videos\" trending tab' by automatically falling back to trending search when YouTube's Trending kiosk fails or returns no videos."
+  "notes": "Fixed Home stuck on 'Loading videos...': first page loads fast, failing sources fall through to rotating fresh queries, error shows Retry instead of infinite loading. Home and Shorts now bring new varied videos on every app entry, and Home supports pull-down swipe to reload with new content. Modern Android support: targetSdk 35 with edge-to-edge insets, predictive back and modern immersive mode, while keeping Android 4.4 (API 19) support."
 }

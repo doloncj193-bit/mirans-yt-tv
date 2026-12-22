@@ -3,6 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:id="@+id/main_root"
     android:background="#0F0F0F">
 
     <!-- Main Content Layer (scrolls behind the floating liquid-glass nav bar) -->
@@ -174,24 +175,45 @@
             android:textColor="#AAAAAA"
             android:textSize="14sp"
             android:visibility="gone" />
+        <Button
+            android:id="@+id/btn_retry_feed"
+            style="@style/TvBarButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="8dp"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:text="@string/btn_retry"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
 
         <!-- Video Grid scrolls behind the floating glass pill -->
-        <GridView
-            android:id="@+id/video_grid"
+        <!-- Pull-down to reload with fresh content (touch); TV remote unaffected -->
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipe_refresh"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="false"
-            android:columnWidth="270dp"
-            android:drawSelectorOnTop="true"
-            android:horizontalSpacing="12dp"
-            android:listSelector="@drawable/card_tv_selector"
-            android:numColumns="auto_fit"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="96dp"
-            android:stretchMode="columnWidth"
-            android:verticalSpacing="14dp" />
+            android:layout_weight="1">
+
+            <GridView
+                android:id="@+id/video_grid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:columnWidth="270dp"
+                android:drawSelectorOnTop="true"
+                android:horizontalSpacing="12dp"
+                android:listSelector="@drawable/card_tv_selector"
+                android:numColumns="auto_fit"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="96dp"
+                android:stretchMode="columnWidth"
+                android:verticalSpacing="14dp" />
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
     </LinearLayout>
 
     <!-- Floating Liquid-Glass Bottom Navigation Pill (Mobile Only) -->

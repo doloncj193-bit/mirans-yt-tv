@@ -25,7 +25,11 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.AdapterView;
 import android.widget.Button;
@@ -190,6 +194,7 @@ public class PlayerActivity extends Activity {
         isTvMode = detectTvDevice();
         setContentView(isTvMode ? R.layout.activity_player : R.layout.activity_player_mobile);
         setImmersiveUi();
+        registerPredictiveBackCallback();
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -1779,8 +1784,26 @@ public class PlayerActivity extends Activity {
         return super.dispatchKeyEvent(event);
     }
 
+    /** Predictive back on Android 13+; legacy onBackPressed below that. */
+    private void registerPredictiveBackCallback() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    new OnBackInvokedCallback() {
+                        @Override
+                        public void onBackInvoked() {
+                            handleBackPressed();
+                        }
+                    });
+        }
+    }
+
     @Override
     public void onBackPressed() {
+        handleBackPressed();
+    }
+
+    private void handleBackPressed() {
         if (!isTvMode && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
             return;
@@ -1796,7 +1819,7 @@ public class PlayerActivity extends Activity {
             handler.removeCallbacks(hideOverlayRunnable);
             return;
         }
-        super.onBackPressed();
+        finish();
     }
 
     private static String formatTime(long ms) {
@@ -1819,6 +1842,22 @@ public class PlayerActivity extends Activity {
                     ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
             getWindow().setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Modern immersive (Android 11+ incl. 15 edge-to-edge enforcement);
+            // portrait phone keeps system bars visible like before.
+            getWindow().setDecorFitsSystemWindows(isLandscape || isTvMode ? false : true);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                if (!isTvMode && !isLandscape) {
+                    controller.show(WindowInsets.Type.systemBars());
+                } else {
+                    controller.hide(WindowInsets.Type.systemBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            }
+            return;
         }
         if (!isTvMode && !isLandscape) {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);

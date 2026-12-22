@@ -27,6 +27,8 @@
     <string name="loading_search">Loading videos...</string>
     <string name="no_results">No videos found.</string>
     <string name="load_error">Failed to load: %1$s</string>
+    <string name="btn_retry">↻ Retry</string>
+    <string name="load_timeout">Loading is taking too long. Check your connection and try again.</string>
 
     <string name="btn_play">▶ Play</string>
     <string name="btn_pause">❚❚ Pause</string>

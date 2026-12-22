@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace = "com.noredirect.yttv"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.noredirect.yttv"
         minSdk = 19
-        targetSdk = 34
-        versionCode = 36
-        versionName = "3.2.2"
+        targetSdk = 35
+        versionCode = 37
+        versionName = "3.2.3"
         multiDexEnabled = true
     }
 
@@ -41,6 +41,15 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Conscrypt native TLS is only needed/loaded on Android 4.4 (32-bit).
+            // Excluding its 64-bit .so keeps old 4KB-aligned native code out of
+            // modern 64-bit installs (16KB page-size devices, Android 15+).
+            excludes += setOf(
+                "lib/arm64-v8a/libconscrypt*.so",
+                "lib/x86_64/libconscrypt*.so"
+            )
+        }
         resources {
             excludes += setOf(
                 "META-INF/DEPENDENCIES",
@@ -59,6 +68,8 @@ dependencies {
     implementation("androidx.multidex:multidex:2.0.1")
     implementation("androidx.annotation:annotation:1.7.1")
     implementation("androidx.core:core:1.12.0")
+    // Pull-to-refresh (minSdk 14+, safe on Android 4.4 and modern Android)
+    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
 
     // YouTube stream extraction (supports 1080p adaptive + progressive streams)
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
