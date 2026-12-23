@@ -10,15 +10,20 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
 
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.media.app.NotificationCompat.MediaStyle;
 
 import com.google.android.exoplayer2.ExoPlayer;
+import com.google.android.exoplayer2.Player;
 
 /**
- * Foreground media playback service that keeps audio running smoothly when the
- * screen turns off or the user switches to another app (Android 4.4 - Android 15+).
+ * Foreground media playback service with MediaSession + MediaStyle so background
+ * playback appears in Android Dynamic Island / Live Alerts / Lock Screen / System Media Player.
  */
 public class PlaybackService extends Service {
 
@@ -28,6 +33,21 @@ public class PlaybackService extends Service {
     public static final String ACTION_SYNC = "com.noredirect.yttv.ACTION_SYNC";
     public static final String ACTION_TOGGLE_PLAY = "com.noredirect.yttv.ACTION_TOGGLE_PLAY";
     public static final String ACTION_STOP = "com.noredirect.yttv.ACTION_STOP";
+
+    private MediaSessionCompat mediaSession;
+    private ExoPlayer attachedPlayer;
+
+    private final Player.Listener sessionPlayerListener = new Player.Listener() {
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            refreshMediaSessionAndNotification();
+        }
+
+        @Override
+        public void onPlaybackStateChanged(int playbackState) {
+            refreshMediaSessionAndNotification();
+        }
+    };
 
     public static void sync(Context context) {
         if (context == null || !PlayerHolder.hasActiveSession()) {
@@ -61,6 +81,47 @@ public class PlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         ensureNotificationChannel();
+        initMediaSession();
+    }
+
+    private void initMediaSession() {
+        mediaSession = new MediaSessionCompat(this, "ZuZuTubeMediaSession");
+        mediaSession.setCallback(new MediaSessionCompat.Callback() {
+            @Override
+            public void onPlay() {
+                ExoPlayer p = PlayerHolder.getPlayer();
+                if (p != null) {
+                    p.setPlayWhenReady(true);
+                    refreshMediaSessionAndNotification();
+                }
+            }
+
+            @Override
+            public void onPause() {
+                ExoPlayer p = PlayerHolder.getPlayer();
+                if (p != null) {
+                    p.setPlayWhenReady(false);
+                    refreshMediaSessionAndNotification();
+                }
+            }
+
+            @Override
+            public void onSeekTo(long pos) {
+                ExoPlayer p = PlayerHolder.getPlayer();
+                if (p != null) {
+                    p.seekTo(Math.max(0L, pos));
+                    refreshMediaSessionAndNotification();
+                }
+            }
+
+            @Override
+            public void onStop() {
+                PlayerHolder.clearAndRelease();
+                stopForegroundCompat();
+                stopSelf();
+            }
+        });
+        mediaSession.setActive(true);
     }
 
     @Override
@@ -77,7 +138,7 @@ public class PlaybackService extends Service {
         if (ACTION_TOGGLE_PLAY.equals(action)) {
             ExoPlayer p = PlayerHolder.getPlayer();
             if (p != null) {
-                p.setPlayWhenReady(!p.isPlaying());
+                p.setPlayWhenReady(!p.getPlayWhenReady());
             }
         }
 
@@ -87,9 +148,78 @@ public class PlaybackService extends Service {
             return START_NOT_STICKY;
         }
 
+        attachPlayerListenerIfNeeded();
+        updateMediaSessionStateAndMetadata();
         Notification notif = buildNotification();
         startForegroundCompat(notif);
         return START_NOT_STICKY;
+    }
+
+    private void attachPlayerListenerIfNeeded() {
+        ExoPlayer current = PlayerHolder.getPlayer();
+        if (current != attachedPlayer) {
+            if (attachedPlayer != null) {
+                attachedPlayer.removeListener(sessionPlayerListener);
+            }
+            attachedPlayer = current;
+            if (attachedPlayer != null) {
+                attachedPlayer.addListener(sessionPlayerListener);
+            }
+        }
+    }
+
+    private void refreshMediaSessionAndNotification() {
+        if (!PlayerHolder.hasActiveSession()) {
+            return;
+        }
+        updateMediaSessionStateAndMetadata();
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            try {
+                nm.notify(NOTIFICATION_ID, buildNotification());
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void updateMediaSessionStateAndMetadata() {
+        if (mediaSession == null) {
+            return;
+        }
+        ExoPlayer player = PlayerHolder.getPlayer();
+        boolean isPlaying = player != null && player.getPlayWhenReady()
+                && player.getPlaybackState() != Player.STATE_ENDED;
+        long position = player != null ? Math.max(0L, player.getCurrentPosition()) : 0L;
+        long duration = player != null && player.getDuration() > 0 ? player.getDuration() : -1L;
+
+        String title = PlayerHolder.getCurrentTitle();
+        if (title == null || title.trim().isEmpty()) {
+            title = getString(R.string.app_name);
+        }
+        String artist = getString(R.string.app_name);
+        YouTubeRepository.PlayableVideo pv = PlayerHolder.getCurrentVideo();
+        if (pv != null && pv.uploader != null && !pv.uploader.trim().isEmpty()) {
+            artist = pv.uploader.trim();
+        }
+
+        MediaMetadataCompat.Builder metaBuilder = new MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist);
+        if (duration > 0) {
+            metaBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration);
+        }
+        mediaSession.setMetadata(metaBuilder.build());
+
+        long actions = PlaybackStateCompat.ACTION_PLAY
+                | PlaybackStateCompat.ACTION_PAUSE
+                | PlaybackStateCompat.ACTION_PLAY_PAUSE
+                | PlaybackStateCompat.ACTION_STOP
+                | PlaybackStateCompat.ACTION_SEEK_TO;
+        int state = isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
+        mediaSession.setPlaybackState(new PlaybackStateCompat.Builder()
+                .setActions(actions)
+                .setState(state, position, isPlaying ? 1.0f : 0f)
+                .build());
     }
 
     private void startForegroundCompat(Notification notification) {
@@ -121,7 +251,7 @@ public class PlaybackService extends Service {
     private Notification buildNotification() {
         ExoPlayer player = PlayerHolder.getPlayer();
         boolean isPlaying = player != null && player.getPlayWhenReady()
-                && player.getPlaybackState() != ExoPlayer.STATE_ENDED;
+                && player.getPlaybackState() != Player.STATE_ENDED;
 
         String title = PlayerHolder.getCurrentTitle();
         if (title == null || title.trim().isEmpty()) {
@@ -174,6 +304,12 @@ public class PlaybackService extends Service {
                         stopPi
                 );
 
+        if (mediaSession != null) {
+            builder.setStyle(new MediaStyle()
+                    .setMediaSession(mediaSession.getSessionToken())
+                    .setShowActionsInCompactView(0, 1));
+        }
+
         return builder.build();
     }
 
@@ -200,6 +336,20 @@ public class PlaybackService extends Service {
         stopForegroundCompat();
         stopSelf();
         super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public void onDestroy() {
+        if (attachedPlayer != null) {
+            attachedPlayer.removeListener(sessionPlayerListener);
+            attachedPlayer = null;
+        }
+        if (mediaSession != null) {
+            mediaSession.setActive(false);
+            mediaSession.release();
+            mediaSession = null;
+        }
+        super.onDestroy();
     }
 
     @Nullable
