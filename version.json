@@ -1,6 +1,6 @@
 {
-  "versionCode": 41,
-  "versionName": "3.2.6",
+  "versionCode": 43,
+  "versionName": "3.2.7",
   "apkUrl": "https://github.com/doloncj193-bit/mirans-yt-tv/releases/latest/download/app-release.apk",
-  "notes": "16:9 video thumbnails everywhere, dynamic aspect-ratio player (16:9, 1:1, 9:16), fullscreen black bars by default with pinch-to-fill & swipe gestures, top safe-area/notch WindowInsets fix, Channel info row with Subscribe toggle, full Channel Profile screen (Home/Videos/Shorts/Playlists), Share & Save to Playlist bottom sheets, and smooth Spring Hero transition."
+  "notes": "Added MediaSessionCompat + MediaStyle background playback support so playing audio/video appears in Android Dynamic Island / Live Alerts, Lock Screen, and System Media Player controls."
 }
