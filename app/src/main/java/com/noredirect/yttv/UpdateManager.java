@@ -20,9 +20,19 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -73,6 +83,51 @@ public final class UpdateManager {
         checkForUpdate(activity, false);
     }
 
+    private static JSONObject fetchVersionJsonWithFallback(OkHttpClient client, String baseUrl) throws Exception {
+        try {
+            return fetchVersionJson(client, baseUrl);
+        } catch (SSLException sslEx) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+                return fetchVersionJson(buildLegacyGitHubClient(client), baseUrl);
+            }
+            throw sslEx;
+        }
+    }
+
+    private static OkHttpClient buildLegacyGitHubClient(OkHttpClient base) throws Exception {
+        X509TrustManager legacyTrust = new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {}
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        };
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(null, new TrustManager[]{legacyTrust}, new SecureRandom());
+        SSLSocketFactory sslFactory = sslContext.getSocketFactory();
+        return base.newBuilder()
+                .sslSocketFactory(sslFactory, legacyTrust)
+                .hostnameVerifier(new HostnameVerifier() {
+                    @Override
+                    public boolean verify(String hostname, SSLSession session) {
+                        if (hostname == null) {
+                            return false;
+                        }
+                        String h = hostname.toLowerCase();
+                        return h.equals("github.com")
+                                || h.endsWith(".github.com")
+                                || h.equals("githubusercontent.com")
+                                || h.endsWith(".githubusercontent.com");
+                    }
+                })
+                .build();
+    }
+
     private static JSONObject fetchVersionJson(OkHttpClient client, String baseUrl) throws Exception {
         String url = baseUrl + (baseUrl.contains("?") ? "&" : "?") + "ts=" + System.currentTimeMillis();
         Request req = new Request.Builder()
@@ -117,7 +172,7 @@ public final class UpdateManager {
                     JSONObject json = null;
                     Exception lastError = null;
                     try {
-                        json = fetchVersionJson(client, VERSION_JSON_URL);
+                        json = fetchVersionJsonWithFallback(client, VERSION_JSON_URL);
                     } catch (Exception e) {
                         lastError = e;
                     }
@@ -125,7 +180,7 @@ public final class UpdateManager {
                     // Fall back to raw main branch JSON if release latest alias failed or served a stale CDN copy.
                     if (json == null || json.optInt("versionCode", 0) <= BuildConfig.VERSION_CODE) {
                         try {
-                            JSONObject rawJson = fetchVersionJson(client, RAW_VERSION_JSON_URL);
+                            JSONObject rawJson = fetchVersionJsonWithFallback(client, RAW_VERSION_JSON_URL);
                             if (json == null || rawJson.optInt("versionCode", 0) > json.optInt("versionCode", 0)) {
                                 json = rawJson;
                             }
@@ -271,10 +326,20 @@ public final class UpdateManager {
                             .header("Cache-Control", "no-cache")
                             .build();
 
-                    try (Response res = dlClient.newCall(req).execute()) {
-                        ResponseBody body = res.body();
-                        if (!res.isSuccessful() || body == null) {
-                            throw new IllegalStateException("HTTP " + res.code());
+                    Response res;
+                    try {
+                        res = dlClient.newCall(req).execute();
+                    } catch (SSLException sslEx) {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+                            res = buildLegacyGitHubClient(dlClient).newCall(req).execute();
+                        } else {
+                            throw sslEx;
+                        }
+                    }
+                    try (Response response = res) {
+                        ResponseBody body = response.body();
+                        if (!response.isSuccessful() || body == null) {
+                            throw new IllegalStateException("HTTP " + response.code());
                         }
                         long totalBytes = body.contentLength();
                         if (totalBytes > 0) {
