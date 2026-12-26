@@ -268,6 +268,14 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         isOpeningPlayer = false;
+        String lastCrash = YtApp.consumeLastCrash(this);
+        if (lastCrash != null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Crash Log")
+                    .setMessage(lastCrash)
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
         UpdateManager.checkSilentlyOnStartup(this);
         if (!isTvMode) {
             syncMiniPlayer();

@@ -1,6 +1,8 @@
 package com.noredirect.yttv;
 
+import android.content.Context;
 import android.os.Build;
+import android.util.Log;
 import androidx.multidex.MultiDexApplication;
 
 import org.conscrypt.Conscrypt;
@@ -31,6 +33,7 @@ public class YtApp extends MultiDexApplication {
     @Override
     public void onCreate() {
         super.onCreate();
+        installCrashRecorder();
         installConscrypt();
 
         sharedHttpClient = buildHttpClient();
@@ -87,5 +90,41 @@ public class YtApp extends MultiDexApplication {
 
     public static OkHttpClient getFeedHttpClient() {
         return feedHttpClient != null ? feedHttpClient : sharedHttpClient;
+    }
+
+    private void installCrashRecorder() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override
+            public void uncaughtException(Thread thread, Throwable ex) {
+                try {
+                    String trace = Log.getStackTraceString(ex);
+                    if (trace.length() > 700) {
+                        trace = trace.substring(0, 700);
+                    }
+                    getSharedPreferences("noredirect_crash", MODE_PRIVATE)
+                            .edit()
+                            .putString("last_crash", trace)
+                            .commit();
+                } catch (Throwable ignored) {
+                }
+                if (prev != null) {
+                    prev.uncaughtException(thread, ex);
+                }
+            }
+        });
+    }
+
+    public static String consumeLastCrash(Context context) {
+        if (context == null) {
+            return null;
+        }
+        android.content.SharedPreferences sp = context.getSharedPreferences("noredirect_crash", MODE_PRIVATE);
+        String msg = sp.getString("last_crash", null);
+        if (msg != null && !msg.isEmpty()) {
+            sp.edit().remove("last_crash").apply();
+            return msg;
+        }
+        return null;
     }
 }
