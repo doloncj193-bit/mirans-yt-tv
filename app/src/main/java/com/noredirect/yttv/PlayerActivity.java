@@ -460,10 +460,16 @@ public class PlayerActivity extends Activity {
                             .setMaxVideoFrameRate(30)
             );
 
-            // Memory-capped yet generous buffers prevent both Wi-Fi stuttering and OOM on 1GB TVs.
+            // Memory-capped yet generous buffers prevent both Wi-Fi stuttering and OOM on 1GB / 512MB TVs.
+            boolean lowApiTv = Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP;
             DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(20_000, 40_000, 2_500, 4_500)
-                    .setTargetBufferBytes(16 * 1024 * 1024)
+                    .setBufferDurationsMs(
+                            lowApiTv ? 10_000 : 20_000,
+                            lowApiTv ? 20_000 : 40_000,
+                            lowApiTv ? 1_500 : 2_500,
+                            lowApiTv ? 3_000 : 4_500
+                    )
+                    .setTargetBufferBytes((lowApiTv ? 8 : 16) * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(true)
                     .build();
 
@@ -850,6 +856,16 @@ public class PlayerActivity extends Activity {
     }
 
     private int pickBestQualityIndex(List<YouTubeRepository.QualityOption> qualities, int preferredHeight) {
+        // On Android 4.2/4.4 legacy TVs, prefer progressive muxed H.264 first (rock-solid on old MediaCodec),
+        // then fall back to HLS or adaptive H.264.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
+            for (int i = 0; i < qualities.size(); i++) {
+                YouTubeRepository.QualityOption q = qualities.get(i);
+                if (!q.isHls && !q.isVideoOnly && q.height <= preferredHeight && q.codecRank >= 30) {
+                    return i;
+                }
+            }
+        }
         // On TV / Android 4.4 KitKat, always prefer universal H.264 (avc1) or HLS <= preferredHeight
         // so older hardware decoders don't freeze on VP9/AV1.
         if (isTvMode || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
@@ -967,9 +983,9 @@ public class PlayerActivity extends Activity {
         if (currentVideo != null) {
             YouTubeRepository.QualityOption current = currentVideo.qualities.get(currentQualityIndex);
             int fallbackIndex = currentQualityIndex + 1;
-            // If an HLS master URL fails with HTTP 403, jump directly past duplicate HLS height entries
-            // to the first progressive fallback stream.
-            if (isHttp403 && current.isHls) {
+            // If an HLS master URL fails (403 or decoder/container error), jump directly past
+            // duplicate HLS height entries to the first progressive fallback stream.
+            if (current.isHls) {
                 while (fallbackIndex < currentVideo.qualities.size()
                         && current.videoUrl.equals(currentVideo.qualities.get(fallbackIndex).videoUrl)) {
                     fallbackIndex++;
@@ -2067,14 +2083,22 @@ public class PlayerActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             return;
         }
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        );
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            );
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LOW_PROFILE
+            );
+        }
     }
 
     private void setupSafeAreaInsets() {
